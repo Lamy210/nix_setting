@@ -24,7 +24,48 @@ pub struct RecordDirectory {
     owner_uid: u32,
 }
 
+/// The three filesystem observations obtained from one opened Nix directory.
+#[derive(Debug, Clone)]
+pub struct RecordObservations {
+    pub installation_markers: Observation<bool>,
+    pub receipt: RecordEvidence,
+    pub installation_ownership: RecordEvidence,
+}
+
 impl RecordDirectory {
+    /// Collect records relative to a caller-verified local filesystem root.
+    /// The fixed child name is nix. Only a missing entry in the opened parent
+    /// counts as absent; a symlink, failed open or replacement is an error.
+    /// Mount locality and ACLs must be established by the caller beforehand.
+    pub fn collect_nix_records(&self) -> RecordObservations {
+        match self.open_child_directory(c"nix") {
+            Ok(Some(nix)) => RecordObservations {
+                installation_markers: nix.installation_markers(),
+                receipt: nix.receipt(),
+                installation_ownership: nix.ownership(),
+            },
+            Ok(None) => RecordObservations {
+                installation_markers: Observation::Known { value: false },
+                receipt: observe_receipt(RecordSource::<File>::Missing),
+                installation_ownership: observe_ownership(RecordSource::<File>::Missing),
+            },
+            Err(error) => {
+                let kind = error.kind();
+                RecordObservations {
+                    installation_markers: observe_installation_markers([
+                        Err(kind.into()),
+                        Ok(()),
+                        Ok(()),
+                    ]),
+                    receipt: observe_receipt(RecordSource::<File>::Unavailable(kind.into())),
+                    installation_ownership: observe_ownership(RecordSource::<File>::Unavailable(
+                        kind.into(),
+                    )),
+                }
+            }
+        }
+    }
+
     /// Open a caller-verified local directory, normally /nix.
     /// Reject symlinks and directories writable by group or other users.
     pub fn open(root: &Path) -> io::Result<Self> {
@@ -66,13 +107,25 @@ impl RecordDirectory {
     }
 
     fn nested_var_nix_marker(&self) -> io::Result<()> {
-        let before = self.stat_record(c"var")?;
+        match self.open_child_directory(c"var")? {
+            Some(var) => var.stat_record(c"nix").map(|_| ()),
+            None => Err(io::ErrorKind::NotFound.into()),
+        }
+    }
+
+    // Only fixed child names are used by the two observation paths.
+    fn open_child_directory(&self, name: &std::ffi::CStr) -> io::Result<Option<Self>> {
+        let before = match self.stat_record(name) {
+            Ok(stat) => stat,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
         self.check_directory(&before)?;
         // SAFETY: the directory descriptor and fixed C string are live.
         let fd = unsafe {
             libc::openat(
                 self.directory.as_raw_fd(),
-                c"var".as_ptr(),
+                name.as_ptr(),
                 libc::O_RDONLY
                     | libc::O_DIRECTORY
                     | libc::O_NOFOLLOW
@@ -91,13 +144,16 @@ impl RecordDirectory {
             });
         }
         // SAFETY: openat returned a new owned descriptor.
-        let var = unsafe { File::from_raw_fd(fd) };
-        let after = stat_file(&var)?;
+        let directory = unsafe { File::from_raw_fd(fd) };
+        let after = stat_file(&directory)?;
         self.check_directory(&after)?;
         if before.st_dev != after.st_dev || before.st_ino != after.st_ino {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        stat_at(&var, c"nix").map(|_| ())
+        Ok(Some(Self {
+            directory,
+            owner_uid: self.owner_uid,
+        }))
     }
 
     fn check_directory(&self, stat: &libc::stat) -> io::Result<()> {
@@ -362,6 +418,67 @@ mod tests {
             Observation::Error {
                 reason: super::super::ObservationReason::PermissionDenied,
             }
+        );
+    }
+
+    #[test]
+    fn root_collection_distinguishes_absent_and_present_records() {
+        let fixture = Fixture::new();
+        let root = fixture.open().unwrap();
+        let missing = root.collect_nix_records();
+        assert_eq!(
+            missing.installation_markers,
+            Observation::Known { value: false }
+        );
+        assert_eq!(missing.receipt.state, RecordState::Missing);
+        assert_eq!(missing.installation_ownership.state, RecordState::Missing);
+
+        let nix = fixture.0.join("nix");
+        fs::create_dir(&nix).unwrap();
+        fs::set_permissions(&nix, fs::Permissions::from_mode(0o700)).unwrap();
+        let receipt = nix.join("receipt.json");
+        let body = br#"{"version":"2.35.4","actions":[]}"#;
+        fs::write(&receipt, body).unwrap();
+        fs::set_permissions(&receipt, fs::Permissions::from_mode(0o600)).unwrap();
+        let present = root.collect_nix_records();
+        assert_eq!(
+            present.installation_markers,
+            Observation::Known { value: true }
+        );
+        assert_eq!(present.receipt.state, RecordState::RecordValid);
+        assert_eq!(present.installation_ownership.state, RecordState::Missing);
+        assert_eq!(fs::read(receipt).unwrap(), body);
+    }
+
+    #[test]
+    fn root_collection_rejects_unsafe_nix_entry() {
+        let fixture = Fixture::new();
+        let root = fixture.open().unwrap();
+        let nix = fixture.0.join("nix");
+        symlink(fixture.0.join("missing-target"), &nix).unwrap();
+        let blocked = root.collect_nix_records();
+        assert_eq!(
+            blocked.installation_markers,
+            Observation::Error {
+                reason: super::super::ObservationReason::IoError,
+            }
+        );
+        assert_eq!(blocked.receipt.state, RecordState::IoError);
+        assert_eq!(blocked.installation_ownership.state, RecordState::IoError);
+        fs::remove_file(&nix).unwrap();
+        fs::create_dir(&nix).unwrap();
+        fs::set_permissions(&nix, fs::Permissions::from_mode(0o777)).unwrap();
+        let blocked = root.collect_nix_records();
+        assert_eq!(
+            blocked.installation_markers,
+            Observation::Error {
+                reason: super::super::ObservationReason::PermissionDenied,
+            }
+        );
+        assert_eq!(blocked.receipt.state, RecordState::PermissionDenied);
+        assert_eq!(
+            blocked.installation_ownership.state,
+            RecordState::PermissionDenied
         );
     }
 
