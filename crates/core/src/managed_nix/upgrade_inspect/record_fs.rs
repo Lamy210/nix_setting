@@ -52,11 +52,13 @@ impl RecordDirectory {
             Err(error) => {
                 let kind = error.kind();
                 RecordObservations {
-                    installation_markers: observe_installation_markers([
-                        Err(kind.into()),
-                        Ok(()),
-                        Ok(()),
-                    ]),
+                    installation_markers: Observation::Error {
+                        reason: if kind == io::ErrorKind::PermissionDenied {
+                            super::ObservationReason::PermissionDenied
+                        } else {
+                            super::ObservationReason::IoError
+                        },
+                    },
                     receipt: observe_receipt(RecordSource::<File>::Unavailable(kind.into())),
                     installation_ownership: observe_ownership(RecordSource::<File>::Unavailable(
                         kind.into(),
