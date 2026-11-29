@@ -73,7 +73,10 @@ impl RecordDirectory {
             libc::openat(
                 self.directory.as_raw_fd(),
                 c"var".as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK
+                libc::O_RDONLY
+                    | libc::O_DIRECTORY
+                    | libc::O_NOFOLLOW
+                    | libc::O_NONBLOCK
                     | libc::O_CLOEXEC,
             )
         };
