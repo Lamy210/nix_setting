@@ -27,6 +27,8 @@ jobs:
   produce-fixtures:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      cli-digest: ${{ steps.cli-upload.outputs.artifact-digest }}
     steps:
       - name: create synthetic release-shaped payloads
         run: |
@@ -35,6 +37,7 @@ jobs:
           printf 'dmg-fixture\n' > fixtures/SchneeForge-fixture.dmg
 
       - name: upload CLI fixture with release uploader
+        id: cli-upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: compatibility-cli
@@ -69,6 +72,35 @@ jobs:
           test "$(find dist -type f | wc -l)" -eq 2
           test "$(find dist -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2
           echo 'PASS: downloaded artifacts preserve release-shaped layout and payloads'
+
+      - name: download original CLI archive without extraction
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: compatibility-cli
+          path: raw-dist
+          skip-decompress: true
+          digest-mismatch: error
+
+      - name: independently verify archive digest and reject local corruption
+        env:
+          CLI_DIGEST: ${{ needs.produce-fixtures.outputs.cli-digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="${CLI_DIGEST#sha256:}"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          mapfile -d '' -t archives < <(find raw-dist -type f -print0)
+          test "${#archives[@]}" -eq 1
+          archive="${archives[0]}"
+          actual="$(sha256sum -- "$archive" | cut -d' ' -f1)"
+          test "$actual" = "$expected"
+          cp -- "$archive" tampered-fixture.zip
+          printf 'local-corruption\n' >> tampered-fixture.zip
+          tampered="$(sha256sum -- tampered-fixture.zip | cut -d' ' -f1)"
+          test "$tampered" != "$expected"
+          echo 'PASS: archive matches upload digest; modified copy is rejected'
+          # This is independent SHA256 verification, not injection into the
+          # GitHub artifact service or a test of the action's failure status.
 
       # This deliberately tests a missing name, not a corrupt service digest.
       - name: request a nonexistent artifact
