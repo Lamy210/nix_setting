@@ -223,21 +223,12 @@ mod tests {
         let expected = Observation::Unknown {
             reason: ObservationReason::LocalEndpointUnverified,
         };
-        assert_eq!(
-            fixture.inspect().into_reachability_observation(),
-            expected
-        );
+        assert_eq!(fixture.inspect().into_reachability_observation(), expected);
         let listener = UnixListener::bind(fixture.0.join("socket")).unwrap();
-        assert_eq!(
-            fixture.inspect().into_reachability_observation(),
-            expected
-        );
+        assert_eq!(fixture.inspect().into_reachability_observation(), expected);
         // A stale socket has identical metadata to a listening socket.
         drop(listener);
-        assert_eq!(
-            fixture.inspect().into_reachability_observation(),
-            expected
-        );
+        assert_eq!(fixture.inspect().into_reachability_observation(), expected);
     }
 
     #[test]
