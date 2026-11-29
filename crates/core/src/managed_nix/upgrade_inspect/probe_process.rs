@@ -26,8 +26,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(5);
 /// No inherited environment, stdin, shell or arbitrary arguments.
 pub fn probe_client_version(tool: Option<&ResolvedTool>) -> Observation<NixClientVersion> {
     let Some(tool) = tool else {
+        // The path resolver's None conflates missing and failed observations.
         return Observation::Unknown {
-            reason: ObservationReason::ToolMissing,
+            reason: ObservationReason::InsufficientEvidence,
         };
     };
     if !tool.path.is_absolute() {
@@ -266,7 +267,7 @@ mod tests {
         assert_eq!(
             probe_client_version(None),
             Observation::Unknown {
-                reason: ObservationReason::ToolMissing
+                reason: ObservationReason::InsufficientEvidence
             }
         );
         for path in ["relative/nix", "/__sf_missing_probe_binary__"] {

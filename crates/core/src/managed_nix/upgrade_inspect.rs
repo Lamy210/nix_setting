@@ -594,6 +594,17 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn unresolved_path_alone_cannot_establish_absence() {
+        let report = UpgradeInspection::from_observations(UpgradeObservations {
+            client_version: probe_process::probe_client_version(None),
+            ..absent()
+        });
+        assert_eq!(report.upgrade_route, UpgradeRoute::Unknown);
+        assert!(!report.automation_eligible);
+    }
+
     #[test]
     fn malformed_or_unreadable_receipt_remains_distinct_and_unknown() {
         for receipt in [

@@ -12,7 +12,10 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
-use super::{observe_ownership, observe_receipt, RecordEvidence, RecordSource};
+use super::{
+    observe_installation_markers, observe_ownership, observe_receipt, Observation, RecordEvidence,
+    RecordSource,
+};
 
 /// An opened directory descriptor keeps subsequent lookups relative to the
 /// same directory even if its pathname changes.
@@ -49,6 +52,59 @@ impl RecordDirectory {
 
     pub fn ownership(&self) -> RecordEvidence {
         observe_ownership(self.open_record(c"schneeforge-managed.json"))
+    }
+
+    /// Observe the same three markers as installer preflight without following
+    /// symlinks. A dangling final marker counts as present, while an unsafe
+    /// intermediate directory or an observation failure remains an error.
+    pub fn installation_markers(&self) -> Observation<bool> {
+        observe_installation_markers([
+            self.stat_record(c"store").map(|_| ()),
+            self.nested_var_nix_marker(),
+            self.stat_record(c"receipt.json").map(|_| ()),
+        ])
+    }
+
+    fn nested_var_nix_marker(&self) -> io::Result<()> {
+        let before = self.stat_record(c"var")?;
+        self.check_directory(&before)?;
+        // SAFETY: the directory descriptor and fixed C string are live.
+        let fd = unsafe {
+            libc::openat(
+                self.directory.as_raw_fd(),
+                c"var".as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK
+                    | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            let error = io::Error::last_os_error();
+            // A directory observed just above vanished: do not convert a
+            // race into evidence that the installation marker is absent.
+            return Err(if error.kind() == io::ErrorKind::NotFound {
+                io::ErrorKind::InvalidData.into()
+            } else {
+                error
+            });
+        }
+        // SAFETY: openat returned a new owned descriptor.
+        let var = unsafe { File::from_raw_fd(fd) };
+        let after = stat_file(&var)?;
+        self.check_directory(&after)?;
+        if before.st_dev != after.st_dev || before.st_ino != after.st_ino {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        stat_at(&var, c"nix").map(|_| ())
+    }
+
+    fn check_directory(&self, stat: &libc::stat) -> io::Result<()> {
+        if stat.st_mode & libc::S_IFMT != libc::S_IFDIR {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if stat.st_uid != self.owner_uid || stat.st_mode & 0o022 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
     }
 
     // Only fixed basenames are passed by the two public observation methods.
@@ -103,23 +159,27 @@ impl RecordDirectory {
     }
 
     fn stat_record(&self, name: &std::ffi::CStr) -> io::Result<libc::stat> {
-        let mut stat = MaybeUninit::<libc::stat>::uninit();
-        // SAFETY: the descriptor and C string are live, and the output buffer
-        // is writable. Only a successful fstatat initializes it.
-        let result = unsafe {
-            libc::fstatat(
-                self.directory.as_raw_fd(),
-                name.as_ptr(),
-                stat.as_mut_ptr(),
-                libc::AT_SYMLINK_NOFOLLOW,
-            )
-        };
-        if result != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: fstatat succeeded and initialized the stat buffer.
-        Ok(unsafe { stat.assume_init() })
+        stat_at(&self.directory, name)
     }
+}
+
+fn stat_at(directory: &File, name: &std::ffi::CStr) -> io::Result<libc::stat> {
+    let mut stat = MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: the descriptor and C string are live, and the output buffer
+    // is writable. Only a successful fstatat initializes it.
+    let result = unsafe {
+        libc::fstatat(
+            directory.as_raw_fd(),
+            name.as_ptr(),
+            stat.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fstatat succeeded and initialized the stat buffer.
+    Ok(unsafe { stat.assume_init() })
 }
 
 fn stat_file(file: &File) -> io::Result<libc::stat> {
@@ -251,6 +311,55 @@ mod tests {
         fs::write(&record, br#"{"version":"2.35.4"}"#).unwrap();
         fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(dir.receipt().state, RecordState::RecordValid);
+    }
+
+    #[test]
+    fn marker_observation_preserves_absence_and_dangling_final_entries() {
+        let fixture = Fixture::new();
+        let dir = fixture.open().unwrap();
+        assert_eq!(
+            dir.installation_markers(),
+            Observation::Known { value: false }
+        );
+        let var = fixture.0.join("var");
+        fs::create_dir(&var).unwrap();
+        fs::set_permissions(&var, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            dir.installation_markers(),
+            Observation::Known { value: false }
+        );
+        for marker in ["store", "var/nix", "receipt.json"] {
+            let path = fixture.0.join(marker);
+            symlink(fixture.0.join("missing-target"), &path).unwrap();
+            assert_eq!(
+                dir.installation_markers(),
+                Observation::Known { value: true }
+            );
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn unsafe_intermediate_marker_directory_is_not_absence() {
+        let fixture = Fixture::new();
+        let dir = fixture.open().unwrap();
+        let var = fixture.0.join("var");
+        symlink(fixture.0.join("missing-target"), &var).unwrap();
+        assert_eq!(
+            dir.installation_markers(),
+            Observation::Error {
+                reason: super::super::ObservationReason::IoError,
+            }
+        );
+        fs::remove_file(&var).unwrap();
+        fs::create_dir(&var).unwrap();
+        fs::set_permissions(&var, fs::Permissions::from_mode(0o777)).unwrap();
+        assert_eq!(
+            dir.installation_markers(),
+            Observation::Error {
+                reason: super::super::ObservationReason::PermissionDenied,
+            }
+        );
     }
 
     #[test]
