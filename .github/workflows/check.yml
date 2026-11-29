@@ -337,6 +337,19 @@ jobs:
             --config "source.vendored-sources.directory=\"$vendor\""
           echo 'PASS: Desktop lock and offline vendored compile verified'
 
+      # Draft acceptance: prove the actual flake package, not only cargo check.
+      # Keep the existing release-artifact DMG gate independent.
+      - name: realize Desktop package and verify bundled CLI
+        run: |
+          set -euo pipefail
+          desktop="$(nix build --no-link --print-out-paths .#schneeforge-desktop)"
+          cli="$(nix build --no-link --print-out-paths .#schneeforge)"
+          test -x "$desktop/bin/schneeforge-desktop"
+          test -x "$desktop/bin/schneeforge-cli"
+          cmp "$desktop/bin/schneeforge-cli" "$cli/bin/schneeforge"
+          test "$("$desktop/bin/schneeforge-cli" --version)" = "$("$cli/bin/schneeforge" --version)"
+          echo 'PASS: Desktop package and same-source CLI sidecar verified'
+
   # Branch protection はこの既存 context 名を required として参照している。
   # Worker の failure/cancel/skip を全て fail-closed で集約する。
   rust-check:

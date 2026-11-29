@@ -1,6 +1,6 @@
 _: {
   perSystem =
-    { pkgs, ... }:
+    { config, pkgs, ... }:
     let
       linuxBuildInputs = with pkgs; [
         webkitgtk_4_1
@@ -42,6 +42,17 @@ _: {
         buildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux linuxBuildInputs;
         cargoBuildFlags = [ "--locked" ];
         cargoTestFlags = [ "--locked" ];
+        # build.rs looks for the root workspace's already built CLI. Use the
+        # Nix-built CLI from the same source/lock instead of fetching again.
+        preBuild = ''
+          mkdir -p target/release
+          install -m755 ${config.packages.schneeforge}/bin/schneeforge target/release/schneeforge
+        '';
+        # Unlike a Tauri DMG bundle, buildRustPackage does not guarantee the
+        # suffix-free externalBin installation expected by cli_sidecar_path.
+        postInstall = ''
+          install -m755 ${config.packages.schneeforge}/bin/schneeforge "$out/bin/schneeforge-cli"
+        '';
         meta = {
           description = "SchneeForge Desktop (Tauri 2)";
           mainProgram = "schneeforge-desktop";
