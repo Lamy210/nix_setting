@@ -2,7 +2,18 @@
 
 現在の開発状態・既知のデグレ・機能漏れ・次の作業をまとめる。セッションを切り替えても、ここを読めば再開できる。
 
-最終更新: 2026-11-28
+最終更新: 2026-11-30
+
+## 2026-11-30: Desktop vendorの実証と残存受入
+
+- #346 を通常squash mergeした develop `abdfd156d0a5021960b071d0d1799890b3e6b1a3` はマージ後31/31成功。前段#348も31/31成功。重複#291/#337/#317をcloseし、作業開始時点のOpen PRは15件。
+- #324: 旧HEAD `36e147e1` の[実ログ](https://github.com/Lamy210/nix_setting/actions/runs/46262302146/job/141344613519) でDesktop vendorがroot Cargo.lock由来と確定し、固定Git依存のfetchgit hashを実測。Desktop専用cargoLock/個別outputHashes/cargoRoot/buildAndTestSubdirへ移行した `f23c5445` の[実ログ](https://github.com/Lamy210/nix_setting/actions/runs/46273072727/job/141378230614) でDesktop lock一致・空CARGO_HOME・offline locked compile成功。lint成功、全28/30。bootstrap-test Bats #22が旧コマンド文字列を期待して失敗しci-requiredへ波及。検査対象を新コマンドへ同期したHEAD `78c1a5b4616fb70a36629f211d48759d144e1207` のCIは別途確認。full package buildとGHCR実digest受入 (#325) は未確認、Draft維持。
+- #347: HEAD `7879d33b3dd60909a650d1720c4d0cba8a507ba1` 全30/30・Core452/452・fmt/clippy成功。root descriptorからのmarker/receipt/ownership一括取得、symlink/権限拒否を追加、OpenSpec 1.1/2.1完了。実行ファイル来歴、mount/ACL、daemon接続、CLI/WSL2は未完了。Phase B未承認。
+- #345: HEAD `6c2d411b46d11c1090dc440cdefede59101d3a2f` 全32/32、非release canaryで原本archiveのupload digestとの独立一致、改変コピー拒否、欠落名拒否を実証。上流同SHAのmock test21/21も成功。実サービス破損注入・実配布受入は未実施、#339は採用確定まで保持。
+- #299: 最新develop同期HEAD `acd0f5ba8f44b75a2e7a78e8a5e33767eb2a0852` 全30/30成功。実機Node/mise、C++ ABI、配布/RC受入は残存。#328/#329/#344/#290は#324のvendor受入後に各lockを再検証する。
+- #257のheadが `ffa9b6e27864cad354a9589748c5dc6b40b56b98` へ変化。従来の検証結果を新HEADへ流用しない。
+- ローカルGit以外のRust/Nix/Bats/OpenSpec実行環境なし。GitHub CIログを根拠に判定し、独立承認や実機成功を捏造しない。専用memory MCP未利用。保護/権限/実機/GHCR公開/release変更なし。
+
 
 ## 2026-11-28 夜: OpenSpec archive統合・Managed Nix診断修正
 
