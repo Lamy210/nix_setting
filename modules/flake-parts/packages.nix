@@ -25,14 +25,23 @@ _: {
         pname = "schneeforge-desktop";
         version = "0.2.0-rc.7";
         src = ../..;
-        cargoHash = "sha256-zLLZ0KbzJotVgRihvB3KsQt+ihr5ix4LpriMHuUkL+o=";
+        # Desktop is an independent Cargo workspace. Keep its lockfile as
+        # the vendor source of truth; only Git dependencies need extra hashes.
+        cargoRoot = "apps/desktop/src-tauri";
+        buildAndTestSubdir = "apps/desktop/src-tauri";
+        cargoLock = {
+          lockFile = ../../apps/desktop/src-tauri/Cargo.lock;
+          outputHashes = {
+            # fetchgit (including submodules), measured at the pinned rev.
+            "fix-path-env-0.0.0" = "sha256-UygkxJZoiJlsgp8PLf1zaSVsJZx1GGdQyTXqaFv3oGk=";
+          };
+        };
         nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux [
           pkgs.pkg-config
         ];
         buildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux linuxBuildInputs;
-        cargoBuildCommand = "cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml";
-        cargoCheckCommand = "cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml";
-        cargoTestCommand = null;
+        cargoBuildFlags = [ "--locked" ];
+        cargoTestFlags = [ "--locked" ];
         meta = {
           description = "SchneeForge Desktop (Tauri 2)";
           mainProgram = "schneeforge-desktop";
