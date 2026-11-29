@@ -20,7 +20,20 @@ _: {
         # CLI integration tests intentionally use debug-only offline fixtures.
         # Keep the shipped binary optimized; only the check profile is debug.
         checkType = "debug";
-        nativeCheckInputs = [ config.packages.managed-git ];
+        nativeCheckInputs = [
+          config.packages.managed-git
+          pkgs.coreutils
+        ];
+        # The sandbox starts without a usable login identity or writable HOME.
+        # Give only the test process an isolated state/config/cache root.
+        preCheck = ''
+          export HOME="$(mktemp -d)"
+          export USER=schneeforge-test
+          export LOGNAME="$USER"
+          export XDG_STATE_HOME="$HOME/state"
+          export XDG_CONFIG_HOME="$HOME/config"
+          export XDG_CACHE_HOME="$HOME/cache"
+        '';
         meta = {
           description = "Declarative Developer Workstation Manager";
           mainProgram = "schneeforge";
