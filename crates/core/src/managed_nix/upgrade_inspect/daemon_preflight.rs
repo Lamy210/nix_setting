@@ -17,7 +17,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::Path;
 
-use super::ObservationReason;
+use super::{Observation, ObservationReason};
 
 const DEFAULT_SOCKET: &str = "/nix/var/nix/daemon-socket/socket";
 const DEFAULT_DIRECTORIES: [&str; 5] = [
@@ -33,6 +33,24 @@ pub enum DaemonPreflight {
     /// Default socket is structurally plausible, not known reachable or safe.
     Candidate,
     Blocked(ObservationReason),
+}
+
+impl DaemonPreflight {
+    /// Metadata alone cannot prove either reachability or unreachability.
+    /// Preserve filesystem errors and never promote a candidate to Known.
+    pub fn into_reachability_observation(self) -> Observation<bool> {
+        match self {
+            Self::Candidate => Observation::Unknown {
+                reason: ObservationReason::LocalEndpointUnverified,
+            },
+            Self::Blocked(reason) => match reason {
+                ObservationReason::PermissionDenied | ObservationReason::IoError => {
+                    Observation::Error { reason }
+                }
+                _ => Observation::Unknown { reason },
+            },
+        }
+    }
 }
 
 /// Use only environment names, including non-UTF8 Unix names. Initially all
@@ -197,6 +215,42 @@ mod tests {
         assert_eq!(inspect_metadata([alias.as_path()], &socket, uid), blocked);
         fs::set_permissions(&fixture.0, fs::Permissions::from_mode(0o777)).unwrap();
         assert_eq!(fixture.inspect(), blocked);
+    }
+
+    #[test]
+    fn socket_metadata_does_not_establish_reachability() {
+        let fixture = Fixture::new();
+        let expected = Observation::Unknown {
+            reason: ObservationReason::LocalEndpointUnverified,
+        };
+        assert_eq!(
+            fixture.inspect().into_reachability_observation(),
+            expected
+        );
+        let listener = UnixListener::bind(fixture.0.join("socket")).unwrap();
+        assert_eq!(
+            fixture.inspect().into_reachability_observation(),
+            expected
+        );
+        // A stale socket has identical metadata to a listening socket.
+        drop(listener);
+        assert_eq!(
+            fixture.inspect().into_reachability_observation(),
+            expected
+        );
+    }
+
+    #[test]
+    fn preflight_io_errors_remain_errors_in_report_input() {
+        for reason in [
+            ObservationReason::PermissionDenied,
+            ObservationReason::IoError,
+        ] {
+            assert_eq!(
+                DaemonPreflight::Blocked(reason).into_reachability_observation(),
+                Observation::Error { reason }
+            );
+        }
     }
 
     #[test]
