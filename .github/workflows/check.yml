@@ -318,6 +318,32 @@ jobs:
           ./target/release/schneeforge --version
           ./target/release/schneeforge doctor
 
+      # Draft-only evidence for the independent Desktop Cargo.lock migration.
+      # Do not substitute an unmeasured aggregate vendor hash.
+      - name: measure desktop vendor lock and Git dependency hash
+        run: |
+          set -euo pipefail
+          vendor="$(nix build --no-link --print-out-paths .#packages.x86_64-linux.schneeforge-desktop.cargoDeps)"
+          test -f "$vendor/Cargo.lock"
+          if cmp -s "$vendor/Cargo.lock" apps/desktop/src-tauri/Cargo.lock; then
+            echo 'Observed vendor lock: desktop'
+          elif cmp -s "$vendor/Cargo.lock" Cargo.lock; then
+            echo 'Observed vendor lock: root (not desktop acceptance)'
+          else
+            echo 'ERROR: vendor lock matches neither tracked lock' >&2
+            exit 1
+          fi
+          result="$(nix shell --inputs-from . nixpkgs#nix-prefetch-git --command nix-prefetch-git \
+            --quiet --fetch-submodules --url https://github.com/tauri-apps/fix-path-env-rs \
+            --rev c4c45d503ea115a839aae718d02f79e7c7f0f673)"
+          jq -e '
+            .rev == "c4c45d503ea115a839aae718d02f79e7c7f0f673" and
+            .fetchSubmodules == true and .leaveDotGit == false and
+            .deepClone == false and .fetchLFS == false and
+            .rootDir == "" and (.hash | test("^sha256-[A-Za-z0-9+/]{43}=$"))
+          ' <<< "$result" >/dev/null
+          printf 'Measured fix-path-env-0.0.0 fetchgit hash: %s\n' "$(jq -r .hash <<< "$result")"
+
       - name: desktop compile smoke
         # Full link/bundle coverage is already required in release-artifact-check via
         # the release workflow's macOS DMG build script. Linux keeps a compile gate
