@@ -15,6 +15,12 @@ _: {
         version = "0.2.0-rc.7";
         src = ../..;
         cargoLock.lockFile = ../../Cargo.lock;
+        cargoBuildFlags = [ "--locked" ];
+        cargoTestFlags = [ "--locked" ];
+        # CLI integration tests intentionally use debug-only offline fixtures.
+        # Keep the shipped binary optimized; only the check profile is debug.
+        checkType = "debug";
+        nativeCheckInputs = [ config.packages.managed-git ];
         meta = {
           description = "Declarative Developer Workstation Manager";
           mainProgram = "schneeforge";
