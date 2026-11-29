@@ -257,10 +257,10 @@ PY
   grep -Fq 'buildAndTestSubdir = "apps/desktop/src-tauri"' modules/flake-parts/packages.nix
   grep -Fq 'lockFile = ../../apps/desktop/src-tauri/Cargo.lock' modules/flake-parts/packages.nix
   grep -Fq '"fix-path-env-0.0.0" = "sha256-' modules/flake-parts/packages.nix
-  echo "$build_block" | grep -Fq 'cmp "$vendor/Cargo.lock" apps/desktop/src-tauri/Cargo.lock'
+  echo "$build_block" | grep -Fq "cmp \"\$vendor/Cargo.lock\" apps/desktop/src-tauri/Cargo.lock"
   echo "$build_block" | grep -Fq 'cargo check --locked --release --offline'
-  echo "$build_block" | grep -Fq 'CARGO_HOME="$(mktemp -d)"'
-  echo "$build_block" | grep -Fq -- '--config "$vendor/.cargo/config.toml"'
+  echo "$build_block" | grep -Fq "CARGO_HOME=\"\$(mktemp -d)\""
+  echo "$build_block" | grep -Fq -- "--config \"\$vendor/.cargo/config.toml\""
   echo "$build_block" | grep -Fq 'source.vendored-sources.directory='
   run grep -q 'cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml' <<<"$build_block"
   [ "$status" -ne 0 ]
