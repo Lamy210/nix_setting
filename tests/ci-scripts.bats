@@ -204,7 +204,8 @@ PY
   [ -s Cargo.lock ]
   [ -s apps/desktop/src-tauri/Cargo.lock ]
   grep -qF 'cargo test --locked' .github/workflows/check.yml
-  grep -qF 'cargo check --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml' .github/workflows/check.yml
+  build_block="$(workflow_job_block rust-build-smoke)"
+  echo "$build_block" | grep -Fq 'cargo check --locked --release --offline --manifest-path apps/desktop/src-tauri/Cargo.toml'
 }
 
 @test "unlocked Cargo command inside named Nix devShell is rejected" {

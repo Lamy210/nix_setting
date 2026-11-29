@@ -332,8 +332,7 @@ jobs:
           export CARGO_HOME
           CARGO_HOME="$(mktemp -d)"
           trap 'rm -rf -- "$CARGO_HOME"' EXIT
-          nix develop .#schneeforge-desktop --command cargo check --locked --release --offline \
-            --manifest-path apps/desktop/src-tauri/Cargo.toml \
+          nix develop .#schneeforge-desktop --command cargo check --locked --release --offline --manifest-path apps/desktop/src-tauri/Cargo.toml \
             --config "$vendor/.cargo/config.toml" \
             --config "source.vendored-sources.directory=\"$vendor\""
           echo 'PASS: Desktop lock and offline vendored compile verified'
