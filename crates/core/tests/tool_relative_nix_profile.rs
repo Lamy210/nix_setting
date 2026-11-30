@@ -1,3 +1,6 @@
+#[path = "support/resolver_shell.rs"]
+mod resolver_shell;
+
 use schneeforge_core::ToolResolver;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -85,9 +88,17 @@ fi
 "#
     };
 
-    let output = Command::new("bash")
+    let (bash, path) = resolver_shell::resolver_shell();
+    let preflight = r#"
+set -e
+for utility in sed tr dirname basename readlink; do
+  command -v "$utility" >/dev/null
+done
+if command -v "$TOOL_NAME" >/dev/null; then exit 90; fi
+"#;
+    let output = Command::new(bash)
         .arg("-c")
-        .arg(shell)
+        .arg(format!("{preflight}\n{shell}"))
         .current_dir(&work)
         .env("RESOLVER_SCRIPT", &shared_resolver)
         .env("INSTALL_SCRIPT", &install_script)
@@ -96,7 +107,7 @@ fi
         .env("XDG_STATE_HOME", "")
         .env("NIX_PROFILE", "relative-profile")
         .env("USER", "")
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", path)
         .output()
         .expect("run shell relative-NIX_PROFILE tool-resolution test");
 

@@ -477,12 +477,7 @@ mod tests {
     }
 
     fn which_git() -> std::path::PathBuf {
-        let out = std::process::Command::new("which")
-            .arg("git")
-            .output()
-            .expect("which git");
-        let p = String::from_utf8(out.stdout).expect("utf8");
-        std::path::PathBuf::from(p.trim())
+        std::path::PathBuf::from(crate::which("git").expect("git test executable"))
     }
 
     fn resolved_git() -> crate::tool::ResolvedTool {
