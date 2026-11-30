@@ -345,7 +345,7 @@ jobs:
             --config "source.vendored-sources.directory=\"$vendor\""
           echo 'PASS: Desktop lock and offline vendored compile verified'
 
-      # Draft acceptance: prove the actual flake package, not only cargo check.
+      # Prove the actual flake package, not only cargo check.
       # Keep the existing release-artifact DMG gate independent.
       - name: realize Desktop package and verify bundled CLI
         run: |
