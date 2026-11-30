@@ -202,7 +202,7 @@ PY
 @test "critical Cargo build/test/check/clippy gates must reject lockfile mutation" {
   workflow=.github/workflows/check.yml
   # Only executable Cargo invocations are scanned: comments and step labels are excluded.
-  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
+  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop( \.[^[:space:]]+)? --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
   matching_count="$(grep -Ec "$pattern" "$workflow")"
   [ "$matching_count" -ge 11 ]
   run bash -c 'grep -E "$1" "$2" | grep -v -- "--locked"' _ "$pattern" "$workflow"
@@ -213,13 +213,24 @@ PY
   [ -s Cargo.lock ]
   [ -s apps/desktop/src-tauri/Cargo.lock ]
   grep -qF 'cargo test --locked' .github/workflows/check.yml
-  grep -qF 'cargo check --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml' .github/workflows/check.yml
+  build_block="$(workflow_job_block rust-build-smoke)"
+  echo "$build_block" | grep -Fq 'cargo check --locked --release --offline --manifest-path apps/desktop/src-tauri/Cargo.toml'
+}
+
+@test "unlocked Cargo command inside named Nix devShell is rejected" {
+  tmp="$(mktemp)"
+  printf 'run: nix develop .#schneeforge-desktop --command cargo check --release\n' > "$tmp"
+  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop( \.[^[:space:]]+)? --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
+  run bash -c 'grep -E "$1" "$2" | grep -v -- "--locked"' _ "$pattern" "$tmp"
+  rm -f -- "$tmp"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"cargo check --release"* ]]
 }
 
 @test "unlocked Cargo invocation is detected by the CI contract rule" {
   tmp="$(mktemp)"
   printf 'run: cargo test --locked\nrun: cargo build --release -p schneeforge\n' > "$tmp"
-  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
+  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop( \.[^[:space:]]+)? --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
   run bash -c 'grep -E "$1" "$2" | grep -v -- "--locked"' _ "$pattern" "$tmp"
   rm -f "$tmp"
   [ "$status" -eq 0 ]
@@ -245,17 +256,27 @@ PY
   echo "$rust_check_block" | grep -q 'needs.rust-build-smoke.result'
 }
 
-@test "build smoke owns Tauri deps and uses desktop compile gate" {
-  workflow=.github/workflows/check.yml
-  [ "$(grep -c 'libwebkit2gtk-4.1-dev' "$workflow")" -eq 1 ]
+@test "build smoke uses locked Nix desktop dependencies and checks compilation" {
   build_block="$(workflow_job_block rust-build-smoke)"
   quality_block="$(workflow_job_block rust-quality)"
-  echo "$build_block" | grep -q 'libwebkit2gtk-4.1-dev'
-  echo "$build_block" | grep -q 'cargo build --locked --release -p schneeforge'
-  echo "$build_block" | grep -q 'cargo check --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml'
+  echo "$build_block" | grep -Fq 'nix develop .#schneeforge-desktop --command cargo check --locked --release'
+  echo "$build_block" | grep -Fq 'cargo build --locked --release -p schneeforge'
+  grep -Fq 'webkitgtk_4_1' modules/flake-parts/packages.nix
+  grep -Fq 'libayatana-appindicator' modules/flake-parts/packages.nix
+  grep -Fq 'cargoRoot = "apps/desktop/src-tauri"' modules/flake-parts/packages.nix
+  grep -Fq 'buildAndTestSubdir = "apps/desktop/src-tauri"' modules/flake-parts/packages.nix
+  grep -Fq 'lockFile = ../../apps/desktop/src-tauri/Cargo.lock' modules/flake-parts/packages.nix
+  grep -Fq '"fix-path-env-0.0.0" = "sha256-' modules/flake-parts/packages.nix
+  echo "$build_block" | grep -Fq "cmp \"\$vendor/Cargo.lock\" apps/desktop/src-tauri/Cargo.lock"
+  echo "$build_block" | grep -Fq 'cargo check --locked --release --offline'
+  echo "$build_block" | grep -Fq "CARGO_HOME=\"\$(mktemp -d)\""
+  echo "$build_block" | grep -Fq -- "--config \"\$vendor/.cargo/config.toml\""
+  echo "$build_block" | grep -Fq 'source.vendored-sources.directory='
+  echo "$build_block" | grep -Fq 'realize Desktop package and verify bundled CLI'
+  echo "$build_block" | grep -Fq "cmp \"\$desktop/bin/schneeforge-cli\" \"\$cli/bin/schneeforge\""
   run grep -q 'cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml' <<<"$build_block"
   [ "$status" -ne 0 ]
-  run grep -q 'libwebkit2gtk-4.1-dev' <<<"$quality_block"
+  run grep -q 'cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml' <<<"$quality_block"
   [ "$status" -ne 0 ]
 }
 
