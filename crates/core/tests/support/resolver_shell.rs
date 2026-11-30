@@ -8,7 +8,10 @@ pub fn resolver_shell() -> (std::path::PathBuf, std::ffi::OsString) {
             schneeforge_core::which(name).unwrap_or_else(|| panic!("missing test utility: {name}")),
         );
         assert!(executable.is_absolute(), "test utility must be absolute");
-        let dir = executable.parent().expect("test utility parent").to_path_buf();
+        let dir = executable
+            .parent()
+            .expect("test utility parent")
+            .to_path_buf();
         if !dirs.contains(&dir) {
             dirs.push(dir);
         }
