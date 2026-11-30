@@ -32,7 +32,36 @@ pub struct RecordObservations {
     pub installation_ownership: RecordEvidence,
 }
 
+impl RecordObservations {
+    fn unavailable(error: io::Error) -> Self {
+        let kind = error.kind();
+        Self {
+            installation_markers: Observation::Error {
+                reason: if kind == io::ErrorKind::PermissionDenied {
+                    super::ObservationReason::PermissionDenied
+                } else {
+                    super::ObservationReason::IoError
+                },
+            },
+            receipt: observe_receipt(RecordSource::<File>::Unavailable(kind.into())),
+            installation_ownership: observe_ownership(RecordSource::<File>::Unavailable(
+                kind.into(),
+            )),
+        }
+    }
+}
+
 impl RecordDirectory {
+    /// Preserve failure to acquire the caller-verified root as observation
+    /// errors. Only an absent child within a successfully opened root is
+    /// evidence of absence; a missing root itself is not.
+    pub fn collect_from_root(root: io::Result<Self>) -> RecordObservations {
+        match root {
+            Ok(root) => root.collect_nix_records(),
+            Err(error) => RecordObservations::unavailable(error),
+        }
+    }
+
     /// Collect records relative to a caller-verified local filesystem root.
     /// The fixed child name is nix. Only a missing entry in the opened parent
     /// counts as absent; a symlink, failed open or replacement is an error.
@@ -49,22 +78,7 @@ impl RecordDirectory {
                 receipt: observe_receipt(RecordSource::<File>::Missing),
                 installation_ownership: observe_ownership(RecordSource::<File>::Missing),
             },
-            Err(error) => {
-                let kind = error.kind();
-                RecordObservations {
-                    installation_markers: Observation::Error {
-                        reason: if kind == io::ErrorKind::PermissionDenied {
-                            super::ObservationReason::PermissionDenied
-                        } else {
-                            super::ObservationReason::IoError
-                        },
-                    },
-                    receipt: observe_receipt(RecordSource::<File>::Unavailable(kind.into())),
-                    installation_ownership: observe_ownership(RecordSource::<File>::Unavailable(
-                        kind.into(),
-                    )),
-                }
-            }
+            Err(error) => RecordObservations::unavailable(error),
         }
     }
 
@@ -421,6 +435,39 @@ mod tests {
                 reason: super::super::ObservationReason::PermissionDenied,
             }
         );
+    }
+
+    #[test]
+    fn root_acquisition_failure_is_never_installation_absence() {
+        let fixture = Fixture::new();
+        let uid = fs::metadata(&fixture.0).unwrap().uid();
+        let missing = RecordDirectory::open_for_uid(&fixture.0.join("missing"), uid);
+        let wrong_owner = RecordDirectory::open_for_uid(&fixture.0, uid ^ 1);
+        for (root, reason, state) in [
+            (
+                missing,
+                super::super::ObservationReason::IoError,
+                RecordState::IoError,
+            ),
+            (
+                wrong_owner,
+                super::super::ObservationReason::PermissionDenied,
+                RecordState::PermissionDenied,
+            ),
+        ] {
+            let report = RecordDirectory::collect_from_root(root);
+            assert_eq!(report.installation_markers, Observation::Error { reason });
+            assert_eq!(report.receipt.state, state);
+            assert_eq!(report.installation_ownership.state, state);
+        }
+
+        let absent = RecordDirectory::collect_from_root(fixture.open());
+        assert_eq!(
+            absent.installation_markers,
+            Observation::Known { value: false }
+        );
+        assert_eq!(absent.receipt.state, RecordState::Missing);
+        assert_eq!(absent.installation_ownership.state, RecordState::Missing);
     }
 
     #[test]
