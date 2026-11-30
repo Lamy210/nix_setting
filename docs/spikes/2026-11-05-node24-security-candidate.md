@@ -88,3 +88,8 @@ An initial attempt to apply `pkgs.pnpm.override { nodejs = nodePatched; }` unifo
 - Root and standalone Node shell checks run in Linux plus macOS 15/26. This is an execution-level regression gate; additional package sources and physical user-host installations are outside its scope.
 
 The corrected standalone template ran its security toolchain smoke successfully on Linux in the current follow-up CI (commit `b577315`); require completed current-head root/macos checks as independent evidence before accepting the candidate. Third-party C++ addons, host/mise inventory, supply-chain distribution and provisional RC.8 remain separate acceptance gates.
+
+
+## 2026-11-30: C++ V8 ABI smoke (candidate)
+
+In addition to the C Node-API fixture, compile a C++20 addon against the actual selected Node store output's `include/node/node.h` and `v8.h`, using the current shell compiler. Exercise V8 string construction and object export, plus C++ standard-library string/vector operations; require the exact exported string and record addon dynamic linkage with `ldd`/`otool -L`. Missing headers/compiler, link/load failure or wrong export fails the gate. No npm fetch or dependency install. Local non-Nix Node 22.16.0 / GCC 14.2.0 Linux PoC compiled, loaded, and rejected an intentionally incorrect expected result. This is not the pinned Node 24 matrix result. A successful probe does not establish all third-party C++ ABI combinations, host/mise security, or release acceptance; compare actual Node and addon linkage on every shell. #257's newer source candidate remains a separate comparison.

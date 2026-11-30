@@ -134,6 +134,48 @@ case "$node_path" in
   ;;
 esac
 echo "Node executable: $node_path"
+# A separate C++ addon uses the selected Node's actual public V8 headers,
+# rather than the stable opaque C Node-API boundary tested above.
+if ! command -v c++ >/dev/null 2>&1; then
+  echo 'C++ compiler missing: V8 addon smoke cannot run' >&2
+  exit 1
+fi
+node_include="$(dirname "$(dirname "$node_path")")/include/node"
+test -f "$node_include/node.h"
+test -f "$node_include/v8.h"
+cat >"$addon_dir/v8.cc" <<'NODE_V8_CPP'
+#include <node.h>
+#include <string>
+#include <vector>
+
+NODE_MODULE_INIT() {
+  auto* isolate = context->GetIsolate();
+  const std::vector<std::string> parts{"SchneeForge", "C++", "ABI"};
+  std::string result;
+  for (const auto& part : parts) {
+    if (!result.empty()) result += ":";
+    result += part;
+  }
+  v8::Local<v8::String> value;
+  if (!v8::String::NewFromUtf8(isolate, result.c_str()).ToLocal(&value)) return;
+  if (!exports->Set(context, v8::String::NewFromUtf8Literal(isolate, "answer"), value).FromMaybe(false)) return;
+}
+NODE_V8_CPP
+case "$(uname -s)" in
+Darwin) c++ -std=c++20 -bundle -undefined dynamic_lookup -I"$node_include" -o "$addon_dir/v8.node" "$addon_dir/v8.cc" ;;
+Linux) c++ -std=c++20 -shared -fPIC -I"$node_include" -o "$addon_dir/v8.node" "$addon_dir/v8.cc" ;;
+*)
+  echo 'Unsupported platform for C++ V8 addon smoke test' >&2
+  exit 1
+  ;;
+esac
+node -e 'const assert = require("node:assert/strict"); assert.equal(require(process.argv[1]).answer, "SchneeForge:C++:ABI"); console.log("Native C++ V8 addon load: OK");' "$addon_dir/v8.node"
+echo 'C++ addon dynamic linkage:'
+case "$(uname -s)" in
+Darwin) otool -L "$addon_dir/v8.node" ;;
+Linux) ldd "$addon_dir/v8.node" ;;
+esac
+
 case "$(uname -s)" in
 Darwin)
   if ! command -v otool >/dev/null 2>&1; then
