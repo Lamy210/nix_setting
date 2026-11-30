@@ -318,6 +318,14 @@ jobs:
           ./target/release/schneeforge --version
           ./target/release/schneeforge doctor
 
+      - name: realize CLI package with sandbox tests
+        run: |
+          set -euo pipefail
+          cli="$(nix build --no-link --print-out-paths .#schneeforge)"
+          test -x "$cli/bin/schneeforge"
+          test "$("$cli/bin/schneeforge" --version)" = "$(./target/release/schneeforge --version)"
+          echo 'PASS: CLI Nix package and sandbox checks verified'
+
       - name: desktop compile smoke
         # Realize the exact Desktop vendor input, not the root Cargo.lock.
         # An empty Cargo home and explicit source replacement prevent a
