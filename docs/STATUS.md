@@ -4,6 +4,13 @@
 
 最終更新: 2026-11-30
 
+## 2026-11-30: Desktop統合後の残存PR・Phase A診断
+
+- #351 は HEAD `760868f` の全30/30・必須7/7、[実Desktop vendor・完全package・sidecar一致](https://github.com/Lamy210/nix_setting/actions/runs/46416779091/job/141841545080) を確認し、通常squash merge `ac929104`。マージ後developのCIは観測時点で24/30、残り6件は未完了。
+- #324 は統合済みDesktop差分を除去して6ファイルに限定し `e8d5481`、#328 は両lockを保持して `8d638c8`、#345 はDesktop回帰テストを保持して `fe17567` にnon-force同期。いずれも最新CI・既存受入条件未完了。
+- #347 旧HEAD `63995cf4` は全30/30成功。ルート取得失敗を3つの観測エラーに伝搬するアダプタと回帰テストを追加（`a6ba410`）、#351統合後developへnon-force同期（`96169521`）。今回の検証はGitHub差分の静的レビューのみで、新HEAD CI・実機collector・mount/ACL・実行ファイル来歴・daemon・CLI/WSL2は未完了。Phase Aのtask完了扱いは変更しない。
+- ローカルRust/Nix/Bats/OpenSpecツールなし、詳細ブランチ保護APIは既知の403。実機変更、GHCR公開、release、updater、保護設定変更なし。専用memory MCP未利用。
+
 ## 2026-11-30: CLI統合・Desktop独立受入
 
 - #350 HEAD `752ea595` 全30/30・必須7/7、実CLI Nix package PASS、通常squash merge `7babf98191860456af9bc7810127935d9dea7f3e`。マージ後[CI](https://github.com/Lamy210/nix_setting/actions/runs/46403501297) 全32/32成功。
