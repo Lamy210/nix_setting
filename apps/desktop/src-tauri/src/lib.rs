@@ -1437,7 +1437,11 @@ mod tests {
             "backend must define the `open_release` command"
         );
         assert_eq!(
-            schneeforge_core::release_page_url(DEFAULT_REPO_URL, "0.2.0-rc.7").unwrap(),
+            schneeforge_core::release_page_url(
+                schneeforge_core::DEFAULT_REPO_URL,
+                "0.2.0-rc.7"
+            )
+            .unwrap(),
             "https://github.com/Lamy210/nix_setting/releases/tag/v0.2.0-rc.7"
         );
         assert_eq!(

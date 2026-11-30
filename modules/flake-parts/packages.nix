@@ -46,14 +46,34 @@ _: {
         pname = "schneeforge-desktop";
         version = "0.2.0-rc.7";
         src = ../..;
-        cargoHash = "sha256-7+VTcjt7+N0NRW0/dSj01VqYSksCXDi89wMPVo8pyn4=";
+        # Desktop is an independent Cargo workspace. Keep its lockfile as
+        # the vendor source of truth; only Git dependencies need extra hashes.
+        cargoRoot = "apps/desktop/src-tauri";
+        buildAndTestSubdir = "apps/desktop/src-tauri";
+        cargoLock = {
+          lockFile = ../../apps/desktop/src-tauri/Cargo.lock;
+          outputHashes = {
+            # fetchgit (including submodules), measured at the pinned rev.
+            "fix-path-env-0.0.0" = "sha256-UygkxJZoiJlsgp8PLf1zaSVsJZx1GGdQyTXqaFv3oGk=";
+          };
+        };
         nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux [
           pkgs.pkg-config
         ];
         buildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux linuxBuildInputs;
-        cargoBuildCommand = "cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml";
-        cargoCheckCommand = "cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml";
-        cargoTestCommand = null;
+        cargoBuildFlags = [ "--locked" ];
+        cargoTestFlags = [ "--locked" ];
+        # build.rs looks for the root workspace's already built CLI. Use the
+        # Nix-built CLI from the same source/lock instead of fetching again.
+        preBuild = ''
+          mkdir -p target/release
+          install -m755 ${config.packages.schneeforge}/bin/schneeforge target/release/schneeforge
+        '';
+        # Unlike a Tauri DMG bundle, buildRustPackage does not guarantee the
+        # suffix-free externalBin installation expected by cli_sidecar_path.
+        postInstall = ''
+          install -m755 ${config.packages.schneeforge}/bin/schneeforge "$out/bin/schneeforge-cli"
+        '';
         meta = {
           description = "SchneeForge Desktop (Tauri 2)";
           mainProgram = "schneeforge-desktop";
