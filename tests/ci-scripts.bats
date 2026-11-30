@@ -42,6 +42,55 @@
 @test "Linux release and E2E use identical flake-locked musl toolchain" {
   grep -Fq 'nix shell --inputs-from . nixpkgs#musl.dev --command ./scripts/ci/build-release-linux-cli.sh' .github/workflows/check.yml
   grep -Fq 'nix shell --inputs-from . nixpkgs#musl.dev --command ./scripts/ci/build-release-linux-cli.sh' .github/workflows/release.yml
+  run grep -F 'apt-get install -y -qq musl-tools' .github/workflows/check.yml .github/workflows/release.yml
+  [ "$status" -eq 1 ]
+  [ -x scripts/ci/build-release-linux-cli.sh ]
+}
+
+@test "Linux release script rejects unavailable ELF inspection and dynamic interpreter" {
+  fixture="$BATS_TEST_TMPDIR/musl-gate"
+  script="$PWD/scripts/ci/build-release-linux-cli.sh"
+  mkdir -p "$fixture/bin" "$fixture/target/x86_64-unknown-linux-musl/release"
+  printf '#!/bin/bash\nexit 0\n' > "$fixture/target/x86_64-unknown-linux-musl/release/schneeforge"
+  printf '#!/bin/bash\nexit 0\n' > "$fixture/bin/musl-gcc"
+  cat > "$fixture/bin/cargo" <<'SH'
+#!/bin/bash
+[[ "$*" == "build --locked --release -p schneeforge --target x86_64-unknown-linux-musl" ]]
+SH
+  cat > "$fixture/bin/readelf" <<'SH'
+#!/bin/bash
+case "$MOCK_READELF" in
+  fail) exit 9 ;;
+  dynamic) printf '  INTERP\n' ;;
+  static) printf '  LOAD\n' ;;
+  *) exit 10 ;;
+esac
+SH
+  chmod +x "$fixture/bin/"* "$fixture/target/x86_64-unknown-linux-musl/release/schneeforge"
+  cd "$fixture"
+
+  run env PATH="$fixture/bin:$PATH" MOCK_READELF=fail bash "$script"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not inspect release CLI program headers"* ]]
+  [[ "$output" != *"built and verified"* ]]
+
+  run env PATH="$fixture/bin:$PATH" MOCK_READELF=dynamic bash "$script"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"release CLI is not fully static"* ]]
+
+  run env PATH="$fixture/bin:$PATH" MOCK_READELF=static bash "$script"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"built and verified"* ]]
+
+  rm "$fixture/bin/musl-gcc"
+  run env PATH="$fixture/bin" /bin/bash "$script"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"musl-gcc is required"* ]]
+}
+
+@test "Managed Nix E2E uses Nix Bats and avoids runner APT" {
+  grep -Fq 'nix shell --inputs-from . nixpkgs#musl.dev --command ./scripts/ci/build-release-linux-cli.sh' .github/workflows/check.yml
+  grep -Fq 'nix shell --inputs-from . nixpkgs#musl.dev --command ./scripts/ci/build-release-linux-cli.sh' .github/workflows/release.yml
   grep -Fq 'nix shell --inputs-from . nixpkgs#bats --command bats tests/managed-nix-e2e.bats' .github/workflows/check.yml
   grep -Fq 'musl-gcc is required for the static release build' scripts/ci/build-release-linux-cli.sh
   grep -Fq 'cargo build --locked --release -p schneeforge' scripts/ci/build-release-linux-cli.sh
