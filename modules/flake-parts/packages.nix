@@ -23,6 +23,8 @@ _: {
         nativeCheckInputs = [
           config.packages.managed-git
           pkgs.coreutils
+          pkgs.bash
+          pkgs.gnused
         ];
         # The sandbox starts without a usable login identity or writable HOME.
         # Give only the test process an isolated state/config/cache root.
