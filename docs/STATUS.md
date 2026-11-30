@@ -4,6 +4,13 @@
 
 最終更新: 2026-11-30
 
+## 2026-11-30: CLI統合・Desktop独立受入
+
+- #350 HEAD `752ea595` 全30/30・必須7/7、実CLI Nix package PASS、通常squash merge `7babf98191860456af9bc7810127935d9dea7f3e`。マージ後[CI](https://github.com/Lamy210/nix_setting/actions/runs/46403501297) 全32/32成功。
+- #324 旧HEAD `22757e83` 全30/30、[Desktop full package/sidecar実ログ](https://github.com/Lamy210/nix_setting/actions/runs/46347292764/job/141612490722) でoffline vendor lock一致、完全build、sidecar byte/version一致を確認。#350をnon-force同期 `d8765d82`、差分15→8ファイル。GHCR実digest受入 #325 は未完了。Desktop package修正を独立PRへ切り出して再検証し、GHCR・release/muslの受入を維持する。
+- #299 旧HEAD `41d812c0` 全30/30、Linux root/node/devenvとmacOS15/26各3 shellのC++ V8 addon実ロード9/9。#350同期 `726369df`、実機/mise・配布受入は残存。#347も `63995cf4` に同期、collector/CLI/WSL2未完了。
+- ローカルNix/Rust/Bats検証未実施。独立PRの最新CIで再確認し、保護・GHCR公開・実機・releaseを変更しない。
+
 ## 2026-11-30: Desktop vendorの実証と残存受入
 
 - #346 を通常squash mergeした develop `abdfd156d0a5021960b071d0d1799890b3e6b1a3` はマージ後31/31成功。前段#348も31/31成功。重複#291/#337/#317をcloseし、作業開始時点のOpen PRは15件。
