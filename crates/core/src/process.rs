@@ -106,7 +106,8 @@ mod tests {
 
     #[test]
     fn command_succeeds_with_failing_command() {
-        let ok = command_succeeds(Path::new("/bin/false"), &[] as &[String]);
+        let binary = crate::which("false").expect("false test executable");
+        let ok = command_succeeds(Path::new(&binary), &[] as &[String]);
         assert!(!ok);
     }
 
@@ -121,32 +122,45 @@ mod tests {
 
     #[test]
     fn run_capture_with_echo() {
-        let out = run_capture(Path::new("/bin/echo"), &["hello".to_string()]).unwrap();
+        let binary = crate::which("echo").expect("echo test executable");
+        let out = run_capture(Path::new(&binary), &["hello".to_string()]).unwrap();
         assert_eq!(out.trim(), "hello");
     }
 
     #[test]
     fn run_capture_failing_command_returns_error() {
-        let result = run_capture(Path::new("/bin/false"), &[] as &[String]);
+        let binary = crate::which("false").expect("false test executable");
+        let result = run_capture(Path::new(&binary), &[] as &[String]);
         assert!(result.is_err());
         let err = result.unwrap_err();
         match err {
-            Error::Command { command, .. } => assert_eq!(command, "/bin/false"),
+            Error::Command { command, detail } => {
+                assert_eq!(command, binary);
+                assert_eq!(detail, "exited with 1");
+            }
             _ => panic!("expected Command error"),
         }
     }
 
     #[test]
     fn run_stream_with_echo() {
-        // /bin/echo は stdout へ出力して exit 0 するので stream も成功する
-        let result = run_stream(Path::new("/bin/echo"), &["test".to_string()]);
+        // echo は stdout へ出力して exit 0 するので stream も成功する
+        let binary = crate::which("echo").expect("echo test executable");
+        let result = run_stream(Path::new(&binary), &["test".to_string()]);
         assert!(result.is_ok());
     }
 
     #[test]
     fn run_stream_failing_command_returns_error() {
-        let result = run_stream(Path::new("/bin/false"), &[] as &[String]);
-        assert!(result.is_err());
+        let binary = crate::which("false").expect("false test executable");
+        let result = run_stream(Path::new(&binary), &[] as &[String]);
+        match result.unwrap_err() {
+            Error::Command { command, detail } => {
+                assert_eq!(command, binary);
+                assert_eq!(detail, "exited with 1");
+            }
+            _ => panic!("expected Command error"),
+        }
     }
 
     #[test]

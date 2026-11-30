@@ -26,9 +26,27 @@ jobs:
       - name: openspec validate (strict)
         run: nix run nixpkgs#openspec -- validate --all --strict --no-interactive
 
+  git-arm64-check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+      - name: build and test managed Git on native Linux ARM64
+        run: |
+          test "$(uname -m)" = aarch64
+          nix build --no-link .#checks.aarch64-linux.git-version
+
   flake-check:
+    needs: [git-arm64-check]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
+      - name: require native ARM64 Git check
+        env:
+          ARM64_RESULT: ${{ needs.git-arm64-check.result }}
+        run: test "$ARM64_RESULT" = success
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
@@ -47,7 +65,11 @@ jobs:
         run: nix eval .#homeConfigurations.linux.activationPackage.drvPath
 
       - name: build minimal linux home-manager
-        run: nix build .#homeConfigurations.linux.activationPackage --override-input profile "path:$PWD/tests/fixtures/profile-minimal.nix"
+        run: |
+          nix build .#homeConfigurations.linux.activationPackage --override-input profile "path:$PWD/tests/fixtures/profile-minimal.nix"
+          expected="$(nix eval --raw .#managed-git.outPath)"
+          test result/home-path/bin/git -ef "$expected/bin/git"
+          result/home-path/bin/git --version
 
       - name: eval linux-arm home-manager
         run: nix eval .#homeConfigurations.linux-arm.activationPackage.drvPath
@@ -82,7 +104,11 @@ jobs:
         run: nix flake check --allow-import-from-derivation
 
       - name: build macos home-manager
-        run: nix build .#homeConfigurations.darwin-aarch64.activationPackage
+        run: |
+          nix build .#homeConfigurations.darwin-aarch64.activationPackage
+          expected="$(nix eval --raw .#managed-git.outPath)"
+          test result/home-path/bin/git -ef "$expected/bin/git"
+          result/home-path/bin/git --version
 
       - name: build nix-darwin system
         run: nix build .#darwinConfigurations.darwin-aarch64.system
@@ -280,13 +306,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      # Linux desktop compile gate requires WebKit/GTK headers. Keep these out of
-      # rust-quality; the macOS release-artifact-check remains the full bundle gate.
-      - name: install Tauri system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
-
+      # The locked desktop derivation supplies WebKit/GTK headers and pkg-config,
+      # eliminating the host's mutable APT mirror from the compile smoke.
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
         with:
           nix_path: nixpkgs=channel:nixos-unstable
@@ -297,11 +318,45 @@ jobs:
           ./target/release/schneeforge --version
           ./target/release/schneeforge doctor
 
+      - name: realize CLI package with sandbox tests
+        run: |
+          set -euo pipefail
+          cli="$(nix build --no-link --print-out-paths .#schneeforge)"
+          test -x "$cli/bin/schneeforge"
+          test "$("$cli/bin/schneeforge" --version)" = "$(./target/release/schneeforge --version)"
+          echo 'PASS: CLI Nix package and sandbox checks verified'
+
       - name: desktop compile smoke
-        # Full link/bundle coverage is already required in release-artifact-check via
-        # the release workflow's macOS DMG build script. Linux keeps a compile gate
-        # without paying a second cold full desktop link/build on another runner.
-        run: nix develop --command cargo check --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+        # Realize the exact Desktop vendor input, not the root Cargo.lock.
+        # An empty Cargo home and explicit source replacement prevent a
+        # network/cache fallback from masking an incomplete vendor.
+        # Full DMG link/bundle coverage remains in release-artifact-check.
+        run: |
+          set -euo pipefail
+          vendor="$(nix build --no-link --print-out-paths .#packages.x86_64-linux.schneeforge-desktop.cargoDeps)"
+          test -f "$vendor/Cargo.lock"
+          cmp "$vendor/Cargo.lock" apps/desktop/src-tauri/Cargo.lock
+          test -f "$vendor/.cargo/config.toml"
+          export CARGO_HOME
+          CARGO_HOME="$(mktemp -d)"
+          trap 'rm -rf -- "$CARGO_HOME"' EXIT
+          nix develop .#schneeforge-desktop --command cargo check --locked --release --offline --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --config "$vendor/.cargo/config.toml" \
+            --config "source.vendored-sources.directory=\"$vendor\""
+          echo 'PASS: Desktop lock and offline vendored compile verified'
+
+      # Prove the actual flake package, not only cargo check.
+      # Keep the existing release-artifact DMG gate independent.
+      - name: realize Desktop package and verify bundled CLI
+        run: |
+          set -euo pipefail
+          desktop="$(nix build --no-link --print-out-paths .#schneeforge-desktop)"
+          cli="$(nix build --no-link --print-out-paths .#schneeforge)"
+          test -x "$desktop/bin/schneeforge-desktop"
+          test -x "$desktop/bin/schneeforge-cli"
+          cmp "$desktop/bin/schneeforge-cli" "$cli/bin/schneeforge"
+          test "$("$desktop/bin/schneeforge-cli" --version)" = "$("$cli/bin/schneeforge" --version)"
+          echo 'PASS: Desktop package and same-source CLI sidecar verified'
 
   # Branch protection はこの既存 context 名を required として参照している。
   # Worker の failure/cancel/skip を全て fail-closed で集約する。
@@ -471,7 +526,9 @@ jobs:
           nix_path: nixpkgs=channel:nixos-unstable
 
       - name: default devShell
-        run: nix develop --command echo "maintenance shell ready"
+        run: |
+          expected="$(nix eval --raw .#managed-git.outPath)"
+          nix develop --command bash scripts/ci/check-managed-git-path.sh "$expected"
 
       - name: runtime smoke (named shells)
         run: |
