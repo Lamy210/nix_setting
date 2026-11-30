@@ -252,7 +252,7 @@ PY
   echo "$build_block" | grep -Fq -- "--config \"\$vendor/.cargo/config.toml\""
   echo "$build_block" | grep -Fq 'source.vendored-sources.directory='
   echo "$build_block" | grep -Fq 'realize Desktop package and verify bundled CLI'
-  echo "$build_block" | grep -Fq 'cmp "$desktop/bin/schneeforge-cli" "$cli/bin/schneeforge"'
+  echo "$build_block" | grep -Fq "cmp \"\$desktop/bin/schneeforge-cli\" \"\$cli/bin/schneeforge\""
   run grep -q 'cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml' <<<"$build_block"
   [ "$status" -ne 0 ]
   run grep -q 'cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml' <<<"$quality_block"
