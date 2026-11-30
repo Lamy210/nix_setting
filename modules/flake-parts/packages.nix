@@ -1,6 +1,6 @@
 _: {
   perSystem =
-    { pkgs, ... }:
+    { config, pkgs, ... }:
     let
       linuxBuildInputs = with pkgs; [
         webkitgtk_4_1
@@ -15,6 +15,27 @@ _: {
         version = "0.2.0-rc.7";
         src = ../..;
         cargoLock.lockFile = ../../Cargo.lock;
+        cargoBuildFlags = [ "--locked" ];
+        cargoTestFlags = [ "--locked" ];
+        # CLI integration tests intentionally use debug-only offline fixtures.
+        # Keep the shipped binary optimized; only the check profile is debug.
+        checkType = "debug";
+        nativeCheckInputs = [
+          config.packages.managed-git
+          pkgs.coreutils
+          pkgs.bash
+          pkgs.gnused
+        ];
+        # The sandbox starts without a usable login identity or writable HOME.
+        # Give only the test process an isolated state/config/cache root.
+        preCheck = ''
+          export HOME="$(mktemp -d)"
+          export USER=schneeforge-test
+          export LOGNAME="$USER"
+          export XDG_STATE_HOME="$HOME/state"
+          export XDG_CONFIG_HOME="$HOME/config"
+          export XDG_CACHE_HOME="$HOME/cache"
+        '';
         meta = {
           description = "Declarative Developer Workstation Manager";
           mainProgram = "schneeforge";
