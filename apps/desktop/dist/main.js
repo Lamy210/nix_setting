@@ -530,8 +530,16 @@ async function stepRepo(box, actions) {
   let repoExists = false;
   try {
     const status = await invoke("get_status");
-    repoExists = !!(status && status.repo_exists);
-  } catch (_) {}
+    if (!status || typeof status.repo_exists !== "boolean" || status.state_error) {
+      throw new Error(status?.state_error || "構成ソースの状態が不明です");
+    }
+    repoExists = status.repo_exists;
+  } catch (e) {
+    box.innerHTML = errorBlock(`構成ソースの確認に失敗しました: ${e}`);
+    actions.innerHTML = "";
+    actions.appendChild(actionBtn("再試行", () => renderStep()));
+    return;
+  }
   box.innerHTML =
     "<p>configuration source を選択してください。</p>" +
     (repoExists
@@ -552,42 +560,39 @@ async function stepRepo(box, actions) {
       $("clone-fields").classList.toggle("hidden", mode !== "clone");
     });
   });
-  actions.appendChild(
-    actionBtn("次へ", async () => {
-      const mode = (box.querySelector('input[name="source-mode"]:checked') || {}).value;
-      if (mode === "clone") {
-        // 空 (または既定値のまま) なら backend の既定解決に任せる。
-        // fork を使うユーザーはここを自分の URL に書き換える
-        const url = $("repo-url").value.trim();
-        box.textContent = url ? `cloning ${url}...` : "cloning (default repository)...";
-        const r = await invoke("run_clone_repo", { url });
-        if (r.success) {
-          next();
-        } else {
-          box.innerHTML = errorBlock(`clone 失敗: ${r.output}`);
-          actions.innerHTML = "";
-          actions.appendChild(actionBtn("再試行", () => renderStep()));
-        }
-        return;
-      }
-      if (mode === "managed") {
-        // channel / tag 省略 = CLI `source init` と同じ既定動作
-        // (channel stable の最新 tag を解決して ReleaseMetadata で検証)
-        box.textContent = "managed source を解決しています... (channel stable の最新 tag)";
-        const r = await invoke("run_source_init", {});
-        if (r.success) {
-          next();
-        } else {
-          box.innerHTML = errorBlock(`managed source の初期化に失敗しました: ${r.output}`);
-          actions.innerHTML = "";
-          actions.appendChild(actionBtn("再試行", () => renderStep()));
-        }
-        return;
-      }
-      // "current": 登録済み checkout をそのまま使う
+  let inFlight = false;
+  const proceed = actionBtn("次へ", async () => {
+    if (inFlight) return;
+    const mode = box.querySelector('input[name="source-mode"]:checked')?.value;
+    if (mode === "current" && repoExists) {
+      inFlight = true;
       next();
-    })
-  );
+      return;
+    }
+    if (mode !== "clone" && mode !== "managed") {
+      return;
+    }
+    const url = mode === "clone" ? $("repo-url").value.trim() : "";
+    inFlight = true;
+    proceed.disabled = true;
+    actions.innerHTML = "";
+    const label = mode === "clone" ? "clone" : "managed source の初期化";
+    box.textContent = mode === "clone"
+      ? (url ? `cloning ${url}...` : "cloning (default repository)...")
+      : "managed source を解決しています... (channel stable の最新 tag)";
+    try {
+      const r = mode === "clone"
+        ? await invoke("run_clone_repo", { url })
+        : await invoke("run_source_init", {});
+      if (r?.success !== true) throw new Error(r?.output || "処理結果が不正です");
+      next();
+    } catch (e) {
+      box.innerHTML = errorBlock(`${label} 失敗: ${e}`);
+      actions.innerHTML = "";
+      actions.appendChild(actionBtn("再試行", () => renderStep()));
+    }
+  });
+  actions.appendChild(proceed);
 }
 
 async function stepUser(box, actions) {
