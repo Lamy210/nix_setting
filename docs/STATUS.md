@@ -2,7 +2,14 @@
 
 現在の開発状態・既知のデグレ・機能漏れ・次の作業をまとめる。セッションを切り替えても、ここを読めば再開できる。
 
-最終更新: 2026-11-30
+最終更新: 2026-12-04
+
+## 2026-12-04: PR棚卸しとDashboard誤表示の修正
+
+- #354 HEAD `2fcf8275` の全30/30、必須7/7（App 15368）、CodeQL actions/python/rust成功、behind 0、未解決thread 0。Nix CLI/desktop vendor・実package/sidecarの[実ログ](https://github.com/Lamy210/nix_setting/actions/runs/46558312171/job/142338925025)を確認して通常squash merge `3f4ad9e`。developの[マージ後CI](https://github.com/Lamy210/nix_setting/actions/runs/47173434197)は観測時点で実行中。#344 は唯一の変更blob `fb620fb6` がdevelopと完全一致したため重複close（直接mergeではない）。
+- #355: available未取得時の「最新」誤表示とIPC失敗時の前回更新情報残存を静的確認。表示をunknown/更新あり/新規候補なしに分け、Playwright behavior回帰を追加。Draft、最新CI・画像・レビュー未確認。updater設定・Core IPC・実機変更なし。
+- #353 はCodeQL neutral、Intel macOS Nix非対応の上流変更あり。#339/#315 はCI失敗、#345/#324/#278/#299 は既存受入未達、#347は実機collector/CLI/WSL2未完、#257はaction_required。#328 はTauri統合後に両lockを再解決し、#329/#290と順序調整。#340/#342/#343 は設計承認前のDraft。保護詳細API 403、独立人間レビューなし、ローカルNix/Rust/Playwright未実行。リリース・GHCR公開・保護設定は変更しない。
+- 次: UIのsource初期化IPC例外・多重操作・古い非同期応答の回帰を独立して調査する。既存Coreロック/権限/実機受入は保持。RC.8 #271、Node P0 #275、Managed Nix #256を優先する。
 
 ## 2026-11-30: CLI統合・Desktop独立受入
 
