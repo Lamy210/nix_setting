@@ -77,6 +77,10 @@ MOCK = """
           window.__emit("app-update-progress", { phase: "downloaded" });
           window.__emit("app-update-progress", { phase: "installed" });
           return { success: true, output: "signed update installed" };
+        case "run_clone_repo":
+        case "run_source_init":
+          if (window.__sourceGate) await window.__sourceGate;
+          return { success: true, output: "source initialized" };
         case "machine_facts": return { success: true, output: "CI machine facts fixture" };
         case "run_preflight": return {
           nix_installed: hasNix, git_installed: true, flakes_enabled: true
@@ -456,6 +460,60 @@ def check_failure_scenarios(browser, url: str) -> None:
             page.get_by_text(message, exact=False).wait_for(timeout=10000)
             page.get_by_role("button", name="再試行").wait_for(timeout=10000)
             assert not page.locator("#setup-step").inner_text().startswith("適用が完了")
+        finally:
+            context.close()
+
+    # A source status failure must not offer mutating initialization actions.
+    context, page = scene(browser, url, "wizard-source")
+    try:
+        page.evaluate("""() => {
+            window.__rejections.get_status = "source state unavailable";
+            renderStep();
+        }""")
+        page.get_by_text("構成ソースの確認に失敗しました", exact=False).wait_for()
+        assert page.get_by_role("button", name="次へ").count() == 0
+        page.evaluate("delete window.__rejections.get_status")
+        page.get_by_role("button", name="再試行").click()
+        page.get_by_role("button", name="次へ").wait_for()
+    finally:
+        context.close()
+
+    # Both source paths must recover after IPC rejection or unsuccessful output.
+    for mode, command, message in (
+        ("managed", "run_source_init", "managed source の初期化 失敗"),
+        ("clone", "run_clone_repo", "clone 失敗"),
+    ):
+        context, page = scene(browser, url, "wizard-source")
+        try:
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.locator(f'input[name="source-mode"][value="{mode}"]').check()
+            page.evaluate("(cmd) => { window.__rejections[cmd] = 'source unavailable'; }", command)
+            page.get_by_role("button", name="次へ").click()
+            page.get_by_text(message, exact=False).wait_for()
+            assert page.evaluate("setupStep") == 1
+            assert not errors
+            page.evaluate("(cmd) => { delete window.__rejections[cmd]; window.__failures[cmd] = 'source failed'; }", command)
+            page.get_by_role("button", name="再試行").click()
+            page.locator(f'input[name="source-mode"][value="{mode}"]').check()
+            page.get_by_role("button", name="次へ").click()
+            page.get_by_text("source failed", exact=False).wait_for()
+            assert page.evaluate("setupStep") == 1
+            page.evaluate("(cmd) => { delete window.__failures[cmd]; }", command)
+            page.get_by_role("button", name="再試行").click()
+            page.locator(f'input[name="source-mode"][value="{mode}"]').check()
+            page.evaluate("""() => {
+                window.__sourceGate = new Promise(resolve => { window.__releaseSource = resolve; });
+                const button = document.querySelector("#setup-actions button");
+                button.click();
+                button.click();
+            }""")
+            assert page.evaluate("(cmd) => window.__calls.filter(c => c.command === cmd).length", command) == 3
+            assert page.get_by_role("button", name="次へ").count() == 0
+            page.evaluate("window.__releaseSource()")
+            page.get_by_text("machine 情報を検出しました:", exact=False).wait_for()
+            assert page.evaluate("setupStep") == 2
+            assert not errors
         finally:
             context.close()
 
