@@ -59,10 +59,13 @@ async function refreshDashboard() {
         `取得できません (${d.available_error ?? "理由不明"})`;
     }
     const note = $("dash-update");
-    note.textContent = d.update_available
-      ? `新しいリリース v${d.available.version} があります — GitHub Releases / install.sh で更新できます`
-      : "利用中の版は最新です";
-    note.classList.toggle("update-available", d.update_available);
+    const hasUpdate = Boolean(d.update_available && d.available);
+    note.textContent = !d.available
+      ? "更新情報を確認できません"
+      : hasUpdate
+        ? `新しいリリース v${d.available.version} があります — GitHub Releases / install.sh で更新できます`
+        : "現在のチャンネルに新しいリリースはありません";
+    note.classList.toggle("update-available", hasUpdate);
     // GUI 自己更新 Step 1 (Option B(1)): available が解決されているときだけ
     // Releases 誘導 button を出す (click → open_release で既定 browser が開く)
     const linkBtn = $("dash-release-link");
@@ -70,13 +73,21 @@ async function refreshDashboard() {
       const show = Boolean(d.update_available && d.available);
       linkBtn.hidden = !show;
       if (show) linkBtn.dataset.version = d.available.version;
+      else delete linkBtn.dataset.version;
     }
   } catch (e) {
     $("dash-installed").textContent = "-";
+    $("dash-profile").textContent = "-";
     $("dash-channel").textContent = "-";
     $("dash-available").textContent = `取得エラー: ${e}`;
+    const note = $("dash-update");
+    note.textContent = "更新情報を確認できません";
+    note.classList.remove("update-available");
     const linkBtn = $("dash-release-link");
-    if (linkBtn) linkBtn.hidden = true;
+    if (linkBtn) {
+      linkBtn.hidden = true;
+      delete linkBtn.dataset.version;
+    }
   }
   await refreshAppUpdaterCapability();
   await refreshProfileSelect();

@@ -49,7 +49,7 @@ MOCK = """
           nix_status: { status: hasNix ? "Healthy" : "Missing", next_action: null },
           tools: { nix: { available: hasNix }, homebrew: { available: false } }
         };
-        case "get_dashboard": return {
+        case "get_dashboard": return window.__dashboardOverride || {
           installed: { version: "0.2.0-rc.7", profile: "minimal", channel: "preview" },
           available: null, available_error: "offline fixture", update_available: false
         };
@@ -356,6 +356,45 @@ def check_diff_algorithm(out: Path) -> None:
 def check_behavior(browser, url: str) -> None:
     context, page = scene(browser, url, "dashboard")
     try:
+        assert page.locator("#dash-profile").inner_text() == "minimal"
+        assert page.locator("#dash-update").inner_text() == "更新情報を確認できません"
+        assert "offline fixture" in page.locator("#dash-available").inner_text()
+        assert page.locator("#dash-release-link").is_hidden()
+        # Distinguish offline, known update, IPC failure and recovery.
+        page.evaluate("""async () => {
+            window.__dashboardOverride = {
+                installed: { version: "0.2.0-rc.7", profile: "minimal", channel: "preview" },
+                available: { version: "0.2.0-rc.8", channel: "preview", systems: ["aarch64-darwin"] },
+                available_error: null, update_available: true
+            };
+            await refreshDashboard();
+        }""")
+        assert "新しいリリース v0.2.0-rc.8" in page.locator("#dash-update").inner_text()
+        assert page.locator("#dash-release-link").is_visible()
+        assert page.locator("#dash-release-link").get_attribute("data-version") == "0.2.0-rc.8"
+        page.evaluate("""async () => {
+            window.__rejections.get_dashboard = "simulated dashboard failure";
+            await refreshDashboard();
+        }""")
+        assert page.locator("#dash-update").inner_text() == "更新情報を確認できません"
+        assert page.locator("#dash-profile").inner_text() == "-"
+        assert page.locator("#dash-release-link").is_hidden()
+        assert page.locator("#dash-release-link").get_attribute("data-version") is None
+        assert "update-available" not in (page.locator("#dash-update").get_attribute("class") or "").split()
+        page.evaluate("""async () => {
+            delete window.__rejections.get_dashboard;
+            window.__dashboardOverride.available.version = "0.2.0-rc.7";
+            window.__dashboardOverride.update_available = false;
+            await refreshDashboard();
+        }""")
+        assert page.locator("#dash-update").inner_text() == "現在のチャンネルに新しいリリースはありません"
+        assert page.locator("#dash-profile").inner_text() == "minimal"
+        assert page.locator("#dash-release-link").is_hidden()
+        page.evaluate("""async () => {
+            delete window.__dashboardOverride;
+            await refreshDashboard();
+        }""")
+        assert page.locator("#dash-update").inner_text() == "更新情報を確認できません"
         assert page.locator("#dash-profile").inner_text() == "minimal"
         page.locator("#apply").click()
         page.wait_for_function(
