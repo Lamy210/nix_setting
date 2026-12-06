@@ -4,6 +4,12 @@
 
 最終更新: 2026-12-07
 
+## 2026-12-07: Apple設計の責務分割・CI受入再確認
+
+- #359 旧HEAD 7187880e は通常CI/CodeQL含む30/30、指定App既知必須7/7、OpenSpec strict 14/14。新HEADは別途検証。A01 toolchainのみ親changeの受入対象、A02 mobile devshell、A03 Simulator CI、A04–A07評価契約を独立change化。個別OSS・P2候補は別承認、Apple Developer署名・配布なし。C系は既存/後続独立PR。
+- #358 最新HEAD 9024b241 31/31、既知必須7/7、UI behavior PASS、upload digest/metadata一致、behind0、レビュー0。実機・独立レビュー未達、保護詳細API403。マージ条件を緩和しない。
+- 設計修正のみ。製品実装、課金、ホスト変更、署名、CI/lock/保護設定変更なし。新HEAD strict・既存CIと各change承認を確認する。
+
 ## 2026-12-07: Apple開発環境・署名不要CIのP0–P2提案
 
 - develop 8d4133d0 の実装・CI・既存OpenSpecを確認。新規 `add-apple-development-build-support` にXcode診断/プロセス単位選択、Swift/iOS/Flutter、Simulator、Apple cache、AI連携、Xcode 27評価、remote MacとCI横断C01–C11の責務を定義。Apple Developer証明書・profile・署名付きIPA・TestFlight・App Store配布・物理iOS実機受入は非対象。Nix cache署名・既存DMG契約は維持。

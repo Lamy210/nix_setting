@@ -5,9 +5,12 @@
 - 現行stableはmacos-15/Xcode 26.3、macos-26/Xcode 26.6、release-artifact-checkは後者。xcode-27 preview canaryは独立。既存pinを自動更新しない。runner image、Xcode build番号、SDK/runtimeの現物確認が必要。
 - 2026-12-06 check workflow: develop run 47658209997 55.6分/runner 252.7分、#328 run 47658322115 96.6分/257.0分、#345 run 47658335530 120.9分/259.2分、#299 run 47658373087 124.9分/306.4分。既知7 context終了とci-required candidateは別。保護詳細API取得不能のため正式server-required baselineは未確認。#328/#358のmacOS 3 jobで35 drv/415取得path一致。uvはroot/template別drv。性能値は探索であり新機能の実測ではない。
 
+## Scope and lifecycle (2026-12-07 review)
+A01のみ本changeのnormative delta/tasks。A02/A03は独立change、A04/A05/A06/A07は評価契約changeを親とし各OSS・stable pin移行・外部サービスを別承認。D2–D7は横断ロードマップであり、A01のarchive条件ではない。下流の完了・No-Go・Deferを親の実装完了と混同しない。個別changeは先行capabilityがcanonical specに同期されるまで依存実装を開始しない。#342/#343/#340は独立、C系は既存PRまたは後続change。Apple Developer署名と配布は全change非対象。
+
 ## D1: 管理と実行の責務
 Nixは補助ツール、独立lock、テンプレート、検証ハーネスを管理。Apple提供Xcode.app、SDK、Simulator runtime、OSサービスはmacOSネイティブに残す。XcodeやSDK/runtimesのstore/cacheへの複製・再配布は禁止。既存Toolchainの絶対パス・Core唯一の実ロジックを尊重し、CLI/GUIはthin adapter。macOS ARM64のみ初期native対象。Linux/WSLはunsupportedを明示、共通Swift/Dart検証とApple native検証を混同しない。
-選択順は明示project指定 > 呼出単位の明示override > 検証済みhost default（明示pinが無い場合のみ）。不一致・欠損・曖昧な候補はfail-closed、暗黙fallbackなし。子プロセスだけDEVELOPER_DIRを設定、global xcode-select、sudo、license acceptance、first launch、SDK downloadはdoctorが実行しない。必要操作を説明し、別承認のinteractive手順へ。xcodesは候補、標準検出・手動導入をbaselineとし、Apple認証情報の保存/入力自動化は非対象。診断はOS/arch、Xcode path/version/build、Swift、iphoneos/iphonesimulator SDK、runtime/device availability、license/first-launch状態、容量をbounded timeout/出力で取得。結果はavailable/missing/mismatch/unsupported/unknown、human/JSON出力。path/ログの個人情報をマスク。Xcodeのglobal変更を伴わない2プロジェクト同時実行を検証。
+選択順は明示project指定 > 呼出単位の明示override > 検証済みhost default（明示pinが無い場合のみ）。複数の明示値が矛盾するときは失敗し、優先順位で握り潰さない。既存nix/git/brewのToolResolver探索順序は変更せず、Apple固有の選択結果をCoreの別型で返す。最初のA01はCLI診断のみ必須、GUIは別adapter変更。不一致・欠損・曖昧な候補はfail-closed、暗黙fallbackなし。子プロセスだけDEVELOPER_DIRを設定、global xcode-select、sudo、license acceptance、first launch、SDK downloadはdoctorが実行しない。必要操作を説明し、別承認のinteractive手順へ。xcodesは候補、標準検出・手動導入をbaselineとし、Apple認証情報の保存/入力自動化は非対象。診断はOS/arch、Xcode path/version/build、Swift、iphoneos/iphonesimulator SDK、runtime/device availability、license/first-launch状態、容量をbounded timeout/出力で取得。結果はavailable/missing/mismatch/unsupported/unknown、human/JSON出力。path/ログの個人情報をマスク。Xcodeのglobal変更を伴わない2プロジェクト同時実行を検証。
 
 ## D2: テンプレートとビルド契約
 P0はSwiftPM standalone、最小SwiftUI iOS fixture、既存FlutterテンプレートのDarwin opt-in。独立ディレクトリへコピーしてもroot repo不要、lock固定、Flutter/Dartを互換組合せで選択（FVMは重複管理なら不採用）。FlutterはSwiftPM優先候補、CocoaPodsが必要な既存pluginはPodfile.lock/Gemfile.lockの別経路で検証。XcodeGenは新規fixture生成候補、既存projectを勝手に変換しない。
@@ -32,19 +35,19 @@ P2 remote Mac: 自分の信頼済みcheckoutのみ、VM/専用runner、実行権
 | C03 | P0 | #340 uv診断 | 標準Nixから開始、nix-diffは個別Gate 0。独立template・pin/実体差分、20%合計中央値短縮 |
 | C04 | P0 | #343 signed Nix cache | A file署名→B fresh consumer→C R2承認→D性能。cache-nix-action/Cachix/Attic/Harmonia/niks3/ncpsは個別比較。Apple署名と別 |
 | A01 | P0 | 本change Apple doctor/選択 | 誤pin/SDK欠損/非Darwin/timeout/同時実行、global state不変 |
-| A02 | P0 | 本change Swift/iOS/Flutter基本契約 | 独立lock、native unsigned compile、共通shell非回帰 |
+| A02 | P0 | add-apple-mobile-devshells | 独立lock、native unsigned compile、共通shell非回帰 |
 | C05 | P1 | 新規Rust build change | Crane CLI→Desktop別lock、buildRustPackage baseline、sccache/rust-cache別因子、musl/sidecar/fixture非回帰 |
 | C06 | P1 | 新規artifact reuse change（#345/#324依存） | 同一SHA/toolchain/flags、hash、転送と待機、untrusted artifactの昇格禁止 |
 | C07 | P1 | #324残範囲＋新規BuildKit change | APT廃止済み部分除外、Docker実体/ネットワーク/キャッシュ破損比較 |
 | C08 | P1 | 新規CI admission change | 履歴replay、P0優先・aging・starvation、PR投入制御。既存required trigger/skipは変更しない |
-| A03 | P1 | Simulator canary・build-for-testing | boot/test実件数・cleanup・missing runtime・timeout |
-| A04 | P1 | Apple cache・Xcode 27評価 | 標準機能先行、cache miss/破損、stable移行は別change |
-| A05 | P1 | MobileBuildMCP/xcbeautify/SwiftLint/SwiftFormat候補 | pin・権限・CLI同等、ログ整形でexit codeを失わない |
+| A03 | P1 | add-apple-simulator-ci | boot/test実件数・cleanup・missing runtime・timeout |
+| A04 | P1 | evaluate-apple-build-acceleration（個別change） | 標準機能先行、cache miss/破損、stable移行は別change |
+| A05 | P1 | evaluate-apple-build-acceleration（個別change） MobileBuildMCP/xcbeautify/SwiftLint/SwiftFormat候補 | pin・権限・CLI同等、ログ整形でexit codeを失わない |
 | C09 | P2 | nix-fast-build/nix-eval-jobs/nextest | 個別Gate 0、対象属性/テスト被覆同等、並列化のrunner guard |
 | C10 | P2 | 自前Linux builder・act/odu/Vira等 | actは既存devShell、native Apple代替不可。trust/費用/隔離/実測 |
 | C11 | P2 | CI dashboard/SchneeEngineering連携 | read-only API/JSON、queue simulation、権限分離・監査 |
-| A06 | P2 | Tuist/XcodeGen/追加template個別評価 | 標準経路と比較、OSS/hosted機能を区別、ライセンス/費用/移行負担 |
-| A07 | P2 | 複数Mac remote build/test | 信頼済み・隔離環境・lease/失効・fallback、Apple署名なし |
+| A06 | P2 | evaluate-apple-build-acceleration Tuist/XcodeGen/追加template個別評価 | 標準経路と比較、OSS/hosted機能を区別、ライセンス/費用/移行負担 |
+| A07 | P2 | evaluate-apple-build-acceleration 複数Mac remote build/test | 信頼済み・隔離環境・lease/失効・fallback、Apple署名なし |
 
 C系はこのPRで実装や既存change承認を行わない。個別OSSはcanonical nix-tooling-adoptionのGate 0/個別change/採用再審査を必須とし、上記は候補・依存表。Apple Developer署名・配布はP2からも除外。P0のNode #299、Managed Nix #347、RC.8 #271を阻害しない。#342/#343/#340は未承認Draftのまま独立審査。Source filteringはCLIに実際のテストfixture/manifest/build.rs等を含め、Desktopはdist/icons/tauri config/CLI依存を保持し、入力欠落をnegative testで検出。
 
