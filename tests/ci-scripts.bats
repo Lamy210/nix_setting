@@ -39,6 +39,55 @@
   [[ "$output" == *"PASS:"* ]]
 }
 
+@test "Linux release and E2E use identical flake-locked musl toolchain" {
+  grep -Fq 'nix shell --inputs-from . nixpkgs#musl.dev --command ./scripts/ci/build-release-linux-cli.sh' .github/workflows/check.yml
+  grep -Fq 'nix shell --inputs-from . nixpkgs#musl.dev --command ./scripts/ci/build-release-linux-cli.sh' .github/workflows/release.yml
+  run grep -F 'apt-get install -y -qq musl-tools' .github/workflows/check.yml .github/workflows/release.yml
+  [ "$status" -eq 1 ]
+  [ -x scripts/ci/build-release-linux-cli.sh ]
+}
+
+@test "Linux release script rejects unavailable ELF inspection and dynamic interpreter" {
+  fixture="$BATS_TEST_TMPDIR/musl-gate"
+  script="$PWD/scripts/ci/build-release-linux-cli.sh"
+  mkdir -p "$fixture/bin" "$fixture/target/x86_64-unknown-linux-musl/release"
+  printf '#!/bin/bash\nexit 0\n' > "$fixture/target/x86_64-unknown-linux-musl/release/schneeforge"
+  printf '#!/bin/bash\nexit 0\n' > "$fixture/bin/musl-gcc"
+  cat > "$fixture/bin/cargo" <<'SH'
+#!/bin/bash
+[[ "$*" == "build --locked --release -p schneeforge --target x86_64-unknown-linux-musl" ]]
+SH
+  cat > "$fixture/bin/readelf" <<'SH'
+#!/bin/bash
+case "$MOCK_READELF" in
+  fail) exit 9 ;;
+  dynamic) printf '  INTERP\n' ;;
+  static) printf '  LOAD\n' ;;
+  *) exit 10 ;;
+esac
+SH
+  chmod +x "$fixture/bin/"* "$fixture/target/x86_64-unknown-linux-musl/release/schneeforge"
+  cd "$fixture"
+
+  run env PATH="$fixture/bin:$PATH" MOCK_READELF=fail bash "$script"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not inspect release CLI program headers"* ]]
+  [[ "$output" != *"built and verified"* ]]
+
+  run env PATH="$fixture/bin:$PATH" MOCK_READELF=dynamic bash "$script"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"release CLI is not fully static"* ]]
+
+  run env PATH="$fixture/bin:$PATH" MOCK_READELF=static bash "$script"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"built and verified"* ]]
+
+  rm "$fixture/bin/musl-gcc"
+  run env PATH="$fixture/bin" /bin/bash "$script"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"musl-gcc is required"* ]]
+}
+
 # scripts/ci/build-release-*.sh の gate logic を検証する。
 # 実 binary build は CI job が担うため、ここでは grep pattern の
 # 検出力 (false-negative / false-positive) を fixture で保証する。
@@ -181,7 +230,7 @@ PY
 @test "critical Cargo build/test/check/clippy gates must reject lockfile mutation" {
   workflow=.github/workflows/check.yml
   # Only executable Cargo invocations are scanned: comments and step labels are excluded.
-  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
+  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop( \.[^[:space:]]+)? --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
   matching_count="$(grep -Ec "$pattern" "$workflow")"
   [ "$matching_count" -ge 11 ]
   run bash -c 'grep -E "$1" "$2" | grep -v -- "--locked"' _ "$pattern" "$workflow"
@@ -192,13 +241,24 @@ PY
   [ -s Cargo.lock ]
   [ -s apps/desktop/src-tauri/Cargo.lock ]
   grep -qF 'cargo test --locked' .github/workflows/check.yml
-  grep -qF 'cargo check --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml' .github/workflows/check.yml
+  build_block="$(workflow_job_block rust-build-smoke)"
+  echo "$build_block" | grep -Fq 'cargo check --locked --release --offline --manifest-path apps/desktop/src-tauri/Cargo.toml'
+}
+
+@test "unlocked Cargo command inside named Nix devShell is rejected" {
+  tmp="$(mktemp)"
+  printf 'run: nix develop .#schneeforge-desktop --command cargo check --release\n' > "$tmp"
+  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop( \.[^[:space:]]+)? --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
+  run bash -c 'grep -E "$1" "$2" | grep -v -- "--locked"' _ "$pattern" "$tmp"
+  rm -f -- "$tmp"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"cargo check --release"* ]]
 }
 
 @test "unlocked Cargo invocation is detected by the CI contract rule" {
   tmp="$(mktemp)"
   printf 'run: cargo test --locked\nrun: cargo build --release -p schneeforge\n' > "$tmp"
-  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
+  pattern='^[[:space:]]*(run:[[:space:]]*)?(nix develop( \.[^[:space:]]+)? --command[[:space:]]+)?cargo (test|check|build|clippy)([[:space:]]|$)'
   run bash -c 'grep -E "$1" "$2" | grep -v -- "--locked"' _ "$pattern" "$tmp"
   rm -f "$tmp"
   [ "$status" -eq 0 ]
@@ -224,17 +284,27 @@ PY
   echo "$rust_check_block" | grep -q 'needs.rust-build-smoke.result'
 }
 
-@test "build smoke owns Tauri deps and uses desktop compile gate" {
-  workflow=.github/workflows/check.yml
-  [ "$(grep -c 'libwebkit2gtk-4.1-dev' "$workflow")" -eq 1 ]
+@test "build smoke uses locked Nix desktop dependencies and checks compilation" {
   build_block="$(workflow_job_block rust-build-smoke)"
   quality_block="$(workflow_job_block rust-quality)"
-  echo "$build_block" | grep -q 'libwebkit2gtk-4.1-dev'
-  echo "$build_block" | grep -q 'cargo build --locked --release -p schneeforge'
-  echo "$build_block" | grep -q 'cargo check --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml'
+  echo "$build_block" | grep -Fq 'nix develop .#schneeforge-desktop --command cargo check --locked --release'
+  echo "$build_block" | grep -Fq 'cargo build --locked --release -p schneeforge'
+  grep -Fq 'webkitgtk_4_1' modules/flake-parts/packages.nix
+  grep -Fq 'libayatana-appindicator' modules/flake-parts/packages.nix
+  grep -Fq 'cargoRoot = "apps/desktop/src-tauri"' modules/flake-parts/packages.nix
+  grep -Fq 'buildAndTestSubdir = "apps/desktop/src-tauri"' modules/flake-parts/packages.nix
+  grep -Fq 'lockFile = ../../apps/desktop/src-tauri/Cargo.lock' modules/flake-parts/packages.nix
+  grep -Fq '"fix-path-env-0.0.0" = "sha256-' modules/flake-parts/packages.nix
+  echo "$build_block" | grep -Fq "cmp \"\$vendor/Cargo.lock\" apps/desktop/src-tauri/Cargo.lock"
+  echo "$build_block" | grep -Fq 'cargo check --locked --release --offline'
+  echo "$build_block" | grep -Fq "CARGO_HOME=\"\$(mktemp -d)\""
+  echo "$build_block" | grep -Fq -- "--config \"\$vendor/.cargo/config.toml\""
+  echo "$build_block" | grep -Fq 'source.vendored-sources.directory='
+  echo "$build_block" | grep -Fq 'realize Desktop package and verify bundled CLI'
+  echo "$build_block" | grep -Fq "cmp \"\$desktop/bin/schneeforge-cli\" \"\$cli/bin/schneeforge\""
   run grep -q 'cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml' <<<"$build_block"
   [ "$status" -ne 0 ]
-  run grep -q 'libwebkit2gtk-4.1-dev' <<<"$quality_block"
+  run grep -q 'cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml' <<<"$quality_block"
   [ "$status" -ne 0 ]
 }
 
@@ -1395,4 +1465,23 @@ NODE
   [ "$(grep -Fc 'dpkg-query -W -f="\${Status}\n"' "$prepare_script")" -eq 2 ]
   run bash -euc 'dpkg-query() { test "$2" = "-f=\${Status}\n"; }; dpkg-query -W -f="\${Status}\n" systemd systemd-sysv'
   [ "$status" -eq 0 ]
+}
+
+# Keep active developer recipes and guides aligned with flake-parts outputs.
+# Static contract only; this test must never activate the host.
+@test "developer commands reference current macOS and Linux flake targets" {
+  local root="$BATS_TEST_DIRNAME/.."
+  grep -Fq 'darwin-aarch64 = inputs.nix-darwin.lib.darwinSystem' "$root/modules/flake-parts/darwin.nix"
+  grep -Fq 'darwin-aarch64 = inputs.home-manager.lib.homeManagerConfiguration' "$root/modules/flake-parts/home.nix"
+  grep -Fq 'linux = inputs.home-manager.lib.homeManagerConfiguration' "$root/modules/flake-parts/home.nix"
+
+  local file
+  for file in justfile README.md ARCHITECTURE.md docs/switch-guide.md; do
+    grep -Fq 'nh darwin switch . -H darwin-aarch64' "$root/$file"
+    grep -Fq 'nh home switch . -c linux' "$root/$file"
+    run grep -nE '(darwinConfigurations|homeConfigurations)\.macbook-air|[.]#macbook-air|nh switch [.]' "$root/$file"
+    [ "$status" -eq 1 ]
+  done
+  grep -Fq 'nix build .#homeConfigurations.darwin-aarch64.activationPackage' "$root/justfile"
+  grep -Fq 'nix build .#darwinConfigurations.darwin-aarch64.system' "$root/justfile"
 }

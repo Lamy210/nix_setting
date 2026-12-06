@@ -179,7 +179,7 @@ mod public_boundary_tests {
     fn inventory_without_git() -> ToolInventory {
         ToolInventory {
             nix: Some(ResolvedTool::new(
-                PathBuf::from("/usr/bin/true"),
+                PathBuf::from(crate::which("true").expect("true test executable")),
                 ToolSource::Path,
             )),
             git: None,
