@@ -2,7 +2,33 @@
 
 現在の開発状態・既知のデグレ・機能漏れ・次の作業をまとめる。セッションを切り替えても、ここを読めば再開できる。
 
-最終更新: 2026-11-30
+最終更新: 2026-12-07
+
+## 2026-12-07: Managed Nix Phase Aの競合解消候補
+
+- #347をdevelop `8d4133d` へ同期。Desktop lockは最新Tauri依存を保持し、既存libcへのcore参照1行だけ追加。旧STATUSの固有記録を保持。静的差分確認のみでCargoによる解決・最新CIは未検証。collector/CLI/WSL2/実機受入は残存。Phase B未承認。
+
+## 2026-12-06: source wizard統合・Ready操作排他の修正候補
+
+- #356 HEAD `ae177deb` 全31/31、既知必須7/7、CodeQL 3構成、behind 0・未解決thread 0、[UI実ログ](https://github.com/Lamy210/nix_setting/actions/runs/47253728343/job/144775787451) behavior PASS・画像artifact metadataのSHA256一致を確認。通常squash merge `d0578e65d65eb1ee77c18b89f17549d04d764ea7`。マージ後CIは観測時点で進行中。実機受入はRC.8の独立ゲートとして維持。
+- Ready画面の操作が個別ボタンのみを無効化し、別操作やprofile取得後の再有効化が可能な問題を確認。既存gui-operationsのRunning契約を満たす共通UIロック、状態に応じたボタン回復、IPC失敗と二重dispatchのPlaywright回帰候補を追加。Core/process lock・権限・updater設定・リリースは変更しない。最新CI・実機未確認、Draftで検証する。
+- #328 31/31、#347 30/30、#345 32/32は旧develop基準、個別受入と最新develop同期が残る。#353 CodeQL neutral、#339/#315 CI failure。保護詳細API 403、独立人間レビュー・ローカルRust/Nix/Playwright未実施。
+
+## 2026-12-04: Dashboard統合・後続候補同期
+
+- #354 マージ後develop `3f4ad9e` の通常CI [47173434197](https://github.com/Lamy210/nix_setting/actions/runs/47173434197)、macOS Preview/Windows WSL2 canary成功。
+- #355 HEAD `9eff6a3f` 全31/31・必須7/7（App15368）・CodeQL 3構成成功、behind0、未解決thread0。[UI実ログ](https://github.com/Lamy210/nix_setting/actions/runs/47174009625/job/144495014681) behavior PASS、比較48組、artifact metadata SHA256確認。画像ZIP再取得・実機・独立人間レビューなし。通常squash merge `96236bc`、マージ後CIは別途確認。
+- #356 旧HEAD `828d7fc5` 全31/31成功。source wizardの状態取得失敗・IPC拒否・success=false・多重送信を修正。#355のDashboard差分・テストを保持してnon-force同期 `c4c98ad7`。このSTATUS追記後の最新HEADで再検証するまでDraft。
+- #328 旧HEAD `20491ee4` 全31/31成功。Tauri 2.12.7/dirs 7/sha2 0.10.9・0.11.3のDesktop lock三方向統合候補、536 package/1717依存参照の静的解決成功。#355統合後developと差分非重複、候補4 blob/mode保持でnon-force同期 `6f1d4b61`。最新CI・実WSL2/host受入は残存、Draft維持。
+- 次: #356/#328の最新CIを確認。Ready画面の操作排他制御（既存gui-operations requirement）、非同期応答順序の回帰を調査する。Node #299、Managed Nix #347、RC.8 #271の既存受入を維持。保護設定・リリース・実機・GHCR公開変更なし。ローカルRust/Nix/Playwright未実行。
+
+
+## 2026-12-04: PR棚卸しとDashboard誤表示の修正
+
+- #354 HEAD `2fcf8275` の全30/30、必須7/7（App 15368）、CodeQL actions/python/rust成功、behind 0、未解決thread 0。Nix CLI/desktop vendor・実package/sidecarの[実ログ](https://github.com/Lamy210/nix_setting/actions/runs/46558312171/job/142338925025)を確認して通常squash merge `3f4ad9e`。developの[マージ後CI](https://github.com/Lamy210/nix_setting/actions/runs/47173434197)は観測時点で実行中。#344 は唯一の変更blob `fb620fb6` がdevelopと完全一致したため重複close（直接mergeではない）。
+- #355: available未取得時の「最新」誤表示とIPC失敗時の前回更新情報残存を静的確認。表示をunknown/更新あり/新規候補なしに分け、Playwright behavior回帰を追加。Draft、最新CI・画像・レビュー未確認。updater設定・Core IPC・実機変更なし。
+- #353 はCodeQL neutral、Intel macOS Nix非対応の上流変更あり。#339/#315 はCI失敗、#345/#324/#278/#299 は既存受入未達、#347は実機collector/CLI/WSL2未完、#257はaction_required。#328 はTauri統合後に両lockを再解決し、#329/#290と順序調整。#340/#342/#343 は設計承認前のDraft。保護詳細API 403、独立人間レビューなし、ローカルNix/Rust/Playwright未実行。リリース・GHCR公開・保護設定は変更しない。
+- 次: UIのsource初期化IPC例外・多重操作・古い非同期応答の回帰を独立して調査する。既存Coreロック/権限/実機受入は保持。RC.8 #271、Node P0 #275、Managed Nix #256を優先する。
 
 ## 2026-11-30: Desktop統合後の残存PR・Phase A診断
 
@@ -10,6 +36,7 @@
 - #324 は統合済みDesktop差分を除去して6ファイルに限定し `e8d5481`、#328 は両lockを保持して `8d638c8`、#345 はDesktop回帰テストを保持して `fe17567` にnon-force同期。いずれも最新CI・既存受入条件未完了。
 - #347 旧HEAD `63995cf4` は全30/30成功。ルート取得失敗を3つの観測エラーに伝搬するアダプタと回帰テストを追加（`a6ba410`）、#351統合後developへnon-force同期（`96169521`）。今回の検証はGitHub差分の静的レビューのみで、新HEAD CI・実機collector・mount/ACL・実行ファイル来歴・daemon・CLI/WSL2は未完了。Phase Aのtask完了扱いは変更しない。
 - ローカルRust/Nix/Bats/OpenSpecツールなし、詳細ブランチ保護APIは既知の403。実機変更、GHCR公開、release、updater、保護設定変更なし。専用memory MCP未利用。
+
 
 ## 2026-11-30: CLI統合・Desktop独立受入
 
