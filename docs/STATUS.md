@@ -2,7 +2,13 @@
 
 現在の開発状態・既知のデグレ・機能漏れ・次の作業をまとめる。セッションを切り替えても、ここを読めば再開できる。
 
-最終更新: 2026-12-04
+最終更新: 2026-12-06
+
+## 2026-12-06: source wizard統合・Ready操作排他の修正候補
+
+- #356 HEAD `ae177deb` 全31/31、既知必須7/7、CodeQL 3構成、behind 0・未解決thread 0、[UI実ログ](https://github.com/Lamy210/nix_setting/actions/runs/47253728343/job/144775787451) behavior PASS・画像artifact metadataのSHA256一致を確認。通常squash merge `d0578e65d65eb1ee77c18b89f17549d04d764ea7`。マージ後CIは観測時点で進行中。実機受入はRC.8の独立ゲートとして維持。
+- Ready画面の操作が個別ボタンのみを無効化し、別操作やprofile取得後の再有効化が可能な問題を確認。既存gui-operationsのRunning契約を満たす共通UIロック、状態に応じたボタン回復、IPC失敗と二重dispatchのPlaywright回帰候補を追加。Core/process lock・権限・updater設定・リリースは変更しない。最新CI・実機未確認、Draftで検証する。
+- #328 31/31、#347 30/30、#345 32/32は旧develop基準、個別受入と最新develop同期が残る。#353 CodeQL neutral、#339/#315 CI failure。保護詳細API 403、独立人間レビュー・ローカルRust/Nix/Playwright未実施。
 
 ## 2026-12-04: Dashboard統合・後続候補同期
 
