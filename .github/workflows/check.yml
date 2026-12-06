@@ -159,6 +159,10 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
           xcrun --find clang
 
+      # Exercise native macOS path semantics, not just compile the release.
+      - name: macOS native path contract tests
+        run: cargo test --locked -p schneeforge-core --test windows_backend_contract dirs_macos_data_fallback_contract -- --exact
+
       - name: build + smoke + portability gate (same script as release workflow)
         run: ./scripts/ci/build-release-macos-cli.sh
 
