@@ -5,6 +5,9 @@ const $ = (id) => document.getElementById(id);
 
 let setupStep = 0;
 let appUpdaterEnabled = false;
+let readyOperation = null;
+let profileSetAllowed = false;
+let profileClearAllowed = false;
 
 function row(key, val) {
   return `<div class="row"><span class="key">${escapeHtml(key)}</span><span class="val">${escapeHtml(val)}</span></div>`;
@@ -116,7 +119,7 @@ async function checkAndInstallAppUpdate() {
   const status = $("app-update-status");
   if (!btn || !status || !appUpdaterEnabled) return;
 
-  btn.disabled = true;
+  if (!beginReadyOperation("アプリ更新")) return;
   status.textContent = "アプリ更新を確認しています...";
   try {
     const update = await invoke("fetch_app_update");
@@ -175,7 +178,7 @@ async function checkAndInstallAppUpdate() {
       `自動更新に失敗しました: ${e}\nGitHub Releases から手動更新できます。`;
     // Releases link は既存 Dashboard state の fallback としてそのまま維持する。
   } finally {
-    btn.disabled = false;
+    endReadyOperation();
   }
 }
 
@@ -185,7 +188,7 @@ async function checkAndInstallAppUpdate() {
 async function openReleasePage() {
   const btn = $("dash-release-link");
   const version = btn && btn.dataset.version;
-  if (!version) return;
+  if (!version || readyOperation !== null) return;
   try {
     const r = await invoke("open_release", { version });
     $("output").textContent = r.success
@@ -213,20 +216,22 @@ async function refreshProfileSelect() {
       sel.appendChild(opt);
     }
     sel.value = p.selected ?? p.default ?? "";
-    $("profile-set").disabled = false;
-    $("profile-clear").disabled = !p.selected;
+    profileSetAllowed = p.available.length > 0;
+    profileClearAllowed = Boolean(p.selected);
+    updateReadyControls();
     setProfileNote(p.selected ? "選択は次回の「適用」から反映されます" : "");
   } catch (e) {
     sel.innerHTML = "";
-    $("profile-set").disabled = true;
-    $("profile-clear").disabled = true;
+    profileSetAllowed = false;
+    profileClearAllowed = false;
+    updateReadyControls();
     setProfileNote(`切替は使用できません (${e})`);
   }
 }
 
 async function switchProfile() {
   const name = $("dash-profile-select").value;
-  if (!name) return;
+  if (!name || !profileSetAllowed || !beginReadyOperation("profile 切替")) return;
   try {
     const r = await invoke("set_profile", { name });
     if (r.success) {
@@ -238,10 +243,13 @@ async function switchProfile() {
     }
   } catch (e) {
     setProfileNote(`error: ${e}`);
+  } finally {
+    endReadyOperation();
   }
 }
 
 async function clearProfile() {
+  if (!profileClearAllowed || !beginReadyOperation("profile 解除")) return;
   try {
     const r = await invoke("clear_profile");
     if (r.success) {
@@ -253,7 +261,33 @@ async function clearProfile() {
     }
   } catch (e) {
     setProfileNote(`error: ${e}`);
+  } finally {
+    endReadyOperation();
   }
+}
+
+function updateReadyControls() {
+  const busy = readyOperation !== null;
+  for (const id of ["refresh", "scan", "plan", "apply", "rollback", "upgrade", "update", "verify", "nix-uninstall", "app-update-check", "dash-release-link"]) {
+    $(id).disabled = busy;
+  }
+  $("dash-profile-select").disabled = busy || !profileSetAllowed;
+  $("profile-set").disabled = busy || !profileSetAllowed;
+  $("profile-clear").disabled = busy || !profileClearAllowed;
+}
+
+function beginReadyOperation(label) {
+  if (readyOperation !== null) return false;
+  readyOperation = label;
+  updateReadyControls();
+  setRunning(label, true);
+  return true;
+}
+
+function endReadyOperation() {
+  readyOperation = null;
+  setRunning("", false);
+  updateReadyControls();
 }
 
 function setRunning(label, active) {
@@ -264,14 +298,13 @@ function setRunning(label, active) {
   }
 }
 
-async function run(fn, buttonId, label) {
+async function run(fn, buttonId, label, refreshDashboardAfter = false) {
   const btn = $(buttonId);
   if (!btn) {
     $("output").textContent = `ボタンが見つかりません: ${buttonId}`;
     return undefined;
   }
-  btn.disabled = true;
-  setRunning(label, true);
+  if (!beginReadyOperation(label)) return undefined;
   $("output").textContent = `${label} を実行中...`;
   let result;
   try {
@@ -285,9 +318,12 @@ async function run(fn, buttonId, label) {
   } catch (e) {
     $("output").textContent = `${label} エラー: ${e}`;
   } finally {
-    btn.disabled = false;
-    setRunning(label, false);
-    refresh();
+    try {
+      await refresh();
+      if (refreshDashboardAfter && result?.success === true) await refreshDashboard();
+    } finally {
+      endReadyOperation();
+    }
   }
   return result;
 }
@@ -718,6 +754,7 @@ async function boot() {
 }
 
 $("refresh").addEventListener("click", () => {
+  if (readyOperation !== null) return;
   refresh();
   refreshDashboard();
 });
@@ -729,10 +766,7 @@ $("upgrade").addEventListener("click", () => run(() => invoke("run_upgrade"), "u
 $("update").addEventListener("click", async () => {
   // configuration source の更新 (v2 主操作)。state の source が書き換わる
   // ため成功時は dashboard も再取得する
-  const r = await run(() => invoke("run_update"), "update", "ソース更新");
-  if (r && r.success) {
-    refreshDashboard();
-  }
+  await run(() => invoke("run_update"), "update", "ソース更新", true);
 });
 $("verify").addEventListener("click", verify);
 $("nix-uninstall").addEventListener("click", nixUninstall);
@@ -747,7 +781,7 @@ async function verify() {
     $("output").textContent = "検証ボタンが見つかりません";
     return;
   }
-  btn.disabled = true;
+  if (!beginReadyOperation("検証")) return;
   $("output").textContent = "検証中...";
   try {
     const report = await invoke("run_verify");
@@ -764,7 +798,7 @@ async function verify() {
   } catch (e) {
     $("output").textContent = `検証エラー: ${e}`;
   } finally {
-    btn.disabled = false;
+    endReadyOperation();
   }
 }
 
@@ -772,6 +806,7 @@ async function verify() {
 // ownership record が無い環境では CLI 側が fail-closed で拒否する
 // (--force は GUI からは渡さない)。
 async function nixUninstall() {
+  if (readyOperation !== null) return;
   const ok = confirm(
     "SchneeForge の管理する Nix (/nix 配下) を削除します。\n" +
       "適用済みの環境も失われます。本当に削除しますか?"
@@ -784,4 +819,5 @@ async function nixUninstall() {
   );
 }
 
+updateReadyControls();
 boot();

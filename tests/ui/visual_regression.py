@@ -34,6 +34,7 @@ MOCK = """
   window.__TAURI__ = {
     core: { invoke: async (command, args) => {
       window.__calls.push({ command, args: args || null });
+      if (window.__readyGates?.[command]) await window.__readyGates[command];
       if (window.__rejections[command]) throw new Error(window.__rejections[command]);
       if (window.__failures[command]) {
         return { success: false, output: window.__failures[command] };
@@ -516,6 +517,43 @@ def check_failure_scenarios(browser, url: str) -> None:
             assert not errors
         finally:
             context.close()
+
+    # Ready operations share one lock, including profile refresh and direct event dispatch.
+    context, page = scene(browser, url, "dashboard")
+    try:
+        page.evaluate("""() => {
+            window.__readyGates = { run_apply: new Promise(resolve => { window.__releaseReady = resolve; }) };
+            document.getElementById('apply').click();
+        }""")
+        page.locator('#running.active').wait_for()
+        for button in ('apply', 'scan', 'plan', 'rollback', 'update', 'upgrade', 'verify',
+                       'nix-uninstall', 'refresh', 'profile-set', 'profile-clear', 'app-update-check'):
+            assert page.locator(f'#{button}').is_disabled(), button
+        assert page.locator('#dash-profile-select').is_disabled()
+        page.evaluate("""async () => {
+            await refreshProfileSelect();
+            for (const id of ['apply', 'rollback', 'verify', 'profile-set', 'profile-clear', 'nix-uninstall']) {
+                document.getElementById(id).dispatchEvent(new MouseEvent('click'));
+            }
+        }""")
+        assert page.locator('#profile-set').is_disabled()
+        calls = page.evaluate('window.__calls.map(c => c.command)')
+        assert calls.count('run_apply') == 1
+        assert not set(calls) & {'run_rollback', 'run_verify', 'set_profile', 'clear_profile', 'nix_uninstall_escalated'}
+        page.evaluate("""() => {
+            window.__rejections.run_apply = 'deferred apply failure';
+            window.__releaseReady();
+        }""")
+        page.get_by_text('deferred apply failure', exact=False).wait_for()
+        page.wait_for_function("!document.getElementById('apply').disabled")
+        assert page.locator('#profile-set').is_enabled()
+        assert page.locator('#profile-clear').is_disabled()
+        assert page.locator('#running.active').count() == 0
+        page.evaluate("delete window.__rejections.run_apply")
+        page.locator('#verify').click()
+        page.get_by_text('すべて OK', exact=False).wait_for()
+    finally:
+        context.close()
 
     # A rejected operational IPC must show an error and restore the UI control.
     context, page = scene(browser, url, "dashboard")
