@@ -2,7 +2,22 @@
 
 現在の開発状態・既知のデグレ・機能漏れ・次の作業をまとめる。セッションを切り替えても、ここを読めば再開できる。
 
-最終更新: 2026-12-04
+最終更新: 2026-12-06
+
+## 2026-12-06: source wizard統合・Ready操作排他の修正候補
+
+- #356 HEAD `ae177deb` 全31/31、既知必須7/7、CodeQL 3構成、behind 0・未解決thread 0、[UI実ログ](https://github.com/Lamy210/nix_setting/actions/runs/47253728343/job/144775787451) behavior PASS・画像artifact metadataのSHA256一致を確認。通常squash merge `d0578e65d65eb1ee77c18b89f17549d04d764ea7`。マージ後CIは観測時点で進行中。実機受入はRC.8の独立ゲートとして維持。
+- Ready画面の操作が個別ボタンのみを無効化し、別操作やprofile取得後の再有効化が可能な問題を確認。既存gui-operationsのRunning契約を満たす共通UIロック、状態に応じたボタン回復、IPC失敗と二重dispatchのPlaywright回帰候補を追加。Core/process lock・権限・updater設定・リリースは変更しない。最新CI・実機未確認、Draftで検証する。
+- #328 31/31、#347 30/30、#345 32/32は旧develop基準、個別受入と最新develop同期が残る。#353 CodeQL neutral、#339/#315 CI failure。保護詳細API 403、独立人間レビュー・ローカルRust/Nix/Playwright未実施。
+
+## 2026-12-04: Dashboard統合・後続候補同期
+
+- #354 マージ後develop `3f4ad9e` の通常CI [47173434197](https://github.com/Lamy210/nix_setting/actions/runs/47173434197)、macOS Preview/Windows WSL2 canary成功。
+- #355 HEAD `9eff6a3f` 全31/31・必須7/7（App15368）・CodeQL 3構成成功、behind0、未解決thread0。[UI実ログ](https://github.com/Lamy210/nix_setting/actions/runs/47174009625/job/144495014681) behavior PASS、比較48組、artifact metadata SHA256確認。画像ZIP再取得・実機・独立人間レビューなし。通常squash merge `96236bc`、マージ後CIは別途確認。
+- #356 旧HEAD `828d7fc5` 全31/31成功。source wizardの状態取得失敗・IPC拒否・success=false・多重送信を修正。#355のDashboard差分・テストを保持してnon-force同期 `c4c98ad7`。このSTATUS追記後の最新HEADで再検証するまでDraft。
+- #328 旧HEAD `20491ee4` 全31/31成功。Tauri 2.12.7/dirs 7/sha2 0.10.9・0.11.3のDesktop lock三方向統合候補、536 package/1717依存参照の静的解決成功。#355統合後developと差分非重複、候補4 blob/mode保持でnon-force同期 `6f1d4b61`。最新CI・実WSL2/host受入は残存、Draft維持。
+- 次: #356/#328の最新CIを確認。Ready画面の操作排他制御（既存gui-operations requirement）、非同期応答順序の回帰を調査する。Node #299、Managed Nix #347、RC.8 #271の既存受入を維持。保護設定・リリース・実機・GHCR公開変更なし。ローカルRust/Nix/Playwright未実行。
+
 
 ## 2026-12-04: PR棚卸しとDashboard誤表示の修正
 
