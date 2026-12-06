@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
-SCENARIOS = ("dashboard", "first-run", "wizard-source", "wizard-machine", "wizard-plan", "wizard-confirm", "wizard-apply", "wizard-verify", "nix-confirmation", "nix-install-success", "nix-install-failure", "apply-result", "verify-result", "verify-failure", "app-updater", "app-update-result")
+SCENARIOS = ("dashboard", "first-run", "wizard-source", "wizard-machine", "wizard-plan", "wizard-confirm", "wizard-apply", "wizard-verify", "nix-confirmation", "nix-install-success", "nix-install-failure", "apply-result", "verify-result", "verify-failure", "app-updater", "app-update-result", "scan-result", "scan-failure", "plan-result", "rollback-result", "source-update-result", "upgrade-result", "profile-selected", "profile-cleared")
 VIEWPORTS = {"native-800x600": (800, 600), "wide-1100x850": (1100, 850)}
 MOCK = """
 (() => {
@@ -28,11 +28,13 @@ MOCK = """
   window.__calls = [];
   window.__failures = {};
   window.__rejections = {};
+  window.__selectedProfile = null;
   window.__listeners = {};
   window.__emit = (name, payload) => window.__listeners[name]?.({ payload });
   window.__TAURI__ = {
     core: { invoke: async (command, args) => {
       window.__calls.push({ command, args: args || null });
+      if (window.__readyGates?.[command]) await window.__readyGates[command];
       if (window.__rejections[command]) throw new Error(window.__rejections[command]);
       if (window.__failures[command]) {
         return { success: false, output: window.__failures[command] };
@@ -42,18 +44,29 @@ MOCK = """
       switch (command) {
         case "get_status": return {
           host: "ci-test-host", platform: "linux", architecture: "x86_64",
-          profile: "minimal", repo_exists: !setup, managed_source: !setup,
+          profile: window.__selectedProfile || "minimal", repo_exists: !setup,
+          managed_source: !setup && scene !== "upgrade-result",
           applied_revision: "abc1234", state_error: null,
           nix_status: { status: hasNix ? "Healthy" : "Missing", next_action: null },
           tools: { nix: { available: hasNix }, homebrew: { available: false } }
         };
-        case "get_dashboard": return {
+        case "get_dashboard": return window.__dashboardOverride || {
           installed: { version: "0.2.0-rc.7", profile: "minimal", channel: "preview" },
           available: null, available_error: "offline fixture", update_available: false
         };
         case "get_profiles": return {
-          available: ["minimal", "developer"], default: "minimal", selected: null
+          available: ["minimal", "developer"], default: "minimal", selected: window.__selectedProfile
         };
+        case "set_profile":
+          window.__selectedProfile = args.name;
+          return { success: true, output: "profile updated" };
+        case "clear_profile":
+          window.__selectedProfile = null;
+          return { success: true, output: "profile cleared" };
+        case "run_scan": return { success: true, output: "Scan: tools detected" };
+        case "run_rollback": return { success: true, output: "Rollback: previous generation restored" };
+        case "run_update": return { success: true, output: "Source: updated successfully" };
+        case "run_upgrade": return { success: true, output: "Upgrade: flake.lock updated" };
         case "get_app_updater_capability": return {
           enabled: ["app-updater", "app-update-result"].includes(scene), reason: "test fixture"
         };
@@ -65,6 +78,10 @@ MOCK = """
           window.__emit("app-update-progress", { phase: "downloaded" });
           window.__emit("app-update-progress", { phase: "installed" });
           return { success: true, output: "signed update installed" };
+        case "run_clone_repo":
+        case "run_source_init":
+          if (window.__sourceGate) await window.__sourceGate;
+          return { success: true, output: "source initialized" };
         case "machine_facts": return { success: true, output: "CI machine facts fixture" };
         case "run_preflight": return {
           nix_installed: hasNix, git_installed: true, flakes_enabled: true
@@ -173,6 +190,49 @@ def scene(browser, url: str, name: str, viewport: tuple[int, int] = (800, 600)):
                 "document.getElementById('dash-installed').textContent === 'v0.2.0-rc.7'",
                 timeout=10000
             )
+            ready_actions = {
+                "scan-result": ("scan", "Scan: tools detected", "run_scan"),
+                "scan-failure": ("scan", "simulated scan failure", "run_scan"),
+                "plan-result": ("plan", "変更予定なし", "run_plan"),
+                "rollback-result": ("rollback", "previous generation restored", "run_rollback"),
+                "source-update-result": ("update", "Source: updated successfully", "run_update"),
+                "upgrade-result": ("upgrade", "Upgrade: flake.lock updated", "run_upgrade"),
+            }
+            if name in ready_actions:
+                button, output, command = ready_actions[name]
+                if name == "scan-failure":
+                    page.evaluate("window.__failures.run_scan = 'simulated scan failure'")
+                page.locator(f"#{button}").click()
+                page.wait_for_function(
+                    "(value) => document.getElementById('output').textContent.includes(value)",
+                    arg=output, timeout=10000
+                )
+                page.wait_for_function(
+                    "(id) => !document.getElementById(id).disabled", arg=button,
+                    timeout=10000
+                )
+                assert command in page.evaluate("window.__calls.map(c => c.command)")
+            if name in ("profile-selected", "profile-cleared"):
+                page.locator("#dash-profile-select").select_option("developer")
+                page.locator("#profile-set").click()
+                page.get_by_text(
+                    "選択は次回の「適用」から反映されます", exact=False
+                ).wait_for(timeout=10000)
+                if name == "profile-cleared":
+                    page.locator("#profile-clear").click()
+                    page.wait_for_function(
+                        "document.getElementById('profile-clear').disabled",
+                        timeout=10000
+                    )
+                    assert page.locator("#dash-profile-select").input_value() == "minimal"
+                    assert "clear_profile" in page.evaluate(
+                        "window.__calls.map(c => c.command)"
+                    )
+                else:
+                    assert page.locator("#dash-profile-select").input_value() == "developer"
+                    assert "set_profile" in page.evaluate(
+                        "window.__calls.map(c => c.command)"
+                    )
             if name == "apply-result":
                 page.locator("#apply").click()
                 page.wait_for_function(
@@ -298,6 +358,45 @@ def check_behavior(browser, url: str) -> None:
     context, page = scene(browser, url, "dashboard")
     try:
         assert page.locator("#dash-profile").inner_text() == "minimal"
+        assert page.locator("#dash-update").inner_text() == "更新情報を確認できません"
+        assert "offline fixture" in page.locator("#dash-available").inner_text()
+        assert page.locator("#dash-release-link").is_hidden()
+        # Distinguish offline, known update, IPC failure and recovery.
+        page.evaluate("""async () => {
+            window.__dashboardOverride = {
+                installed: { version: "0.2.0-rc.7", profile: "minimal", channel: "preview" },
+                available: { version: "0.2.0-rc.8", channel: "preview", systems: ["aarch64-darwin"] },
+                available_error: null, update_available: true
+            };
+            await refreshDashboard();
+        }""")
+        assert "新しいリリース v0.2.0-rc.8" in page.locator("#dash-update").inner_text()
+        assert page.locator("#dash-release-link").is_visible()
+        assert page.locator("#dash-release-link").get_attribute("data-version") == "0.2.0-rc.8"
+        page.evaluate("""async () => {
+            window.__rejections.get_dashboard = "simulated dashboard failure";
+            await refreshDashboard();
+        }""")
+        assert page.locator("#dash-update").inner_text() == "更新情報を確認できません"
+        assert page.locator("#dash-profile").inner_text() == "-"
+        assert page.locator("#dash-release-link").is_hidden()
+        assert page.locator("#dash-release-link").get_attribute("data-version") is None
+        assert "update-available" not in (page.locator("#dash-update").get_attribute("class") or "").split()
+        page.evaluate("""async () => {
+            delete window.__rejections.get_dashboard;
+            window.__dashboardOverride.available.version = "0.2.0-rc.7";
+            window.__dashboardOverride.update_available = false;
+            await refreshDashboard();
+        }""")
+        assert page.locator("#dash-update").inner_text() == "現在のチャンネルに新しいリリースはありません"
+        assert page.locator("#dash-profile").inner_text() == "minimal"
+        assert page.locator("#dash-release-link").is_hidden()
+        page.evaluate("""async () => {
+            delete window.__dashboardOverride;
+            await refreshDashboard();
+        }""")
+        assert page.locator("#dash-update").inner_text() == "更新情報を確認できません"
+        assert page.locator("#dash-profile").inner_text() == "minimal"
         page.locator("#apply").click()
         page.wait_for_function(
             "document.getElementById('output').textContent.includes('設定の適用が完了しました')"
@@ -364,6 +463,115 @@ def check_failure_scenarios(browser, url: str) -> None:
             assert not page.locator("#setup-step").inner_text().startswith("適用が完了")
         finally:
             context.close()
+
+    # A source status failure must not offer mutating initialization actions.
+    context, page = scene(browser, url, "wizard-source")
+    try:
+        page.evaluate("""() => {
+            window.__rejections.get_status = "source state unavailable";
+            renderStep();
+        }""")
+        page.get_by_text("構成ソースの確認に失敗しました", exact=False).wait_for()
+        assert page.get_by_role("button", name="次へ").count() == 0
+        page.evaluate("delete window.__rejections.get_status")
+        page.get_by_role("button", name="再試行").click()
+        page.get_by_role("button", name="次へ").wait_for()
+    finally:
+        context.close()
+
+    # Both source paths must recover after IPC rejection or unsuccessful output.
+    for mode, command, message in (
+        ("managed", "run_source_init", "managed source の初期化 失敗"),
+        ("clone", "run_clone_repo", "clone 失敗"),
+    ):
+        context, page = scene(browser, url, "wizard-source")
+        try:
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.locator(f'input[name="source-mode"][value="{mode}"]').check()
+            page.evaluate("(cmd) => { window.__rejections[cmd] = 'source unavailable'; }", command)
+            page.get_by_role("button", name="次へ").click()
+            page.get_by_text(message, exact=False).wait_for()
+            assert page.evaluate("setupStep") == 1
+            assert not errors
+            page.evaluate("(cmd) => { delete window.__rejections[cmd]; window.__failures[cmd] = 'source failed'; }", command)
+            page.get_by_role("button", name="再試行").click()
+            page.locator(f'input[name="source-mode"][value="{mode}"]').check()
+            page.get_by_role("button", name="次へ").click()
+            page.get_by_text("source failed", exact=False).wait_for()
+            assert page.evaluate("setupStep") == 1
+            page.evaluate("(cmd) => { delete window.__failures[cmd]; }", command)
+            page.get_by_role("button", name="再試行").click()
+            page.locator(f'input[name="source-mode"][value="{mode}"]').check()
+            page.evaluate("""() => {
+                window.__sourceGate = new Promise(resolve => { window.__releaseSource = resolve; });
+                const button = document.querySelector("#setup-actions button");
+                button.click();
+                button.click();
+            }""")
+            assert page.evaluate("(cmd) => window.__calls.filter(c => c.command === cmd).length", command) == 3
+            assert page.get_by_role("button", name="次へ").count() == 0
+            page.evaluate("window.__releaseSource()")
+            page.get_by_text("machine 情報を検出しました:", exact=False).wait_for()
+            assert page.evaluate("setupStep") == 2
+            assert not errors
+        finally:
+            context.close()
+
+    # Ready operations share one lock, including profile refresh and direct event dispatch.
+    context, page = scene(browser, url, "dashboard")
+    try:
+        page.evaluate("""() => {
+            window.__readyGates = { run_apply: new Promise(resolve => { window.__releaseReady = resolve; }) };
+            document.getElementById('apply').click();
+        }""")
+        page.locator('#running.active').wait_for()
+        for button in ('apply', 'scan', 'plan', 'rollback', 'update', 'upgrade', 'verify',
+                       'nix-uninstall', 'refresh', 'profile-set', 'profile-clear', 'app-update-check'):
+            assert page.locator(f'#{button}').is_disabled(), button
+        assert page.locator('#dash-profile-select').is_disabled()
+        page.evaluate("""async () => {
+            await refreshProfileSelect();
+            for (const id of ['apply', 'rollback', 'verify', 'profile-set', 'profile-clear', 'nix-uninstall']) {
+                document.getElementById(id).dispatchEvent(new MouseEvent('click'));
+            }
+        }""")
+        assert page.locator('#profile-set').is_disabled()
+        calls = page.evaluate('window.__calls.map(c => c.command)')
+        assert calls.count('run_apply') == 1
+        assert not set(calls) & {'run_rollback', 'run_verify', 'set_profile', 'clear_profile', 'nix_uninstall_escalated'}
+        page.evaluate("""() => {
+            window.__rejections.run_apply = 'deferred apply failure';
+            window.__releaseReady();
+        }""")
+        page.get_by_text('deferred apply failure', exact=False).wait_for()
+        page.wait_for_function("!document.getElementById('apply').disabled")
+        assert page.locator('#profile-set').is_enabled()
+        assert page.locator('#profile-clear').is_disabled()
+        assert page.locator('#running.active').count() == 0
+        page.evaluate("delete window.__rejections.run_apply")
+        page.locator('#verify').click()
+        page.get_by_text('すべて OK', exact=False).wait_for()
+    finally:
+        context.close()
+
+    # A rejected operational IPC must show an error and restore the UI control.
+    context, page = scene(browser, url, "dashboard")
+    try:
+        page.evaluate(
+            "window.__rejections.run_rollback = 'simulated rollback failure'"
+        )
+        page.locator("#rollback").click()
+        page.get_by_text(
+            "ロールバック エラー: Error: simulated rollback failure",
+            exact=False
+        ).wait_for(timeout=10000)
+        page.wait_for_function(
+            "!document.getElementById('rollback').disabled", timeout=10000
+        )
+        assert "run_rollback" in page.evaluate("window.__calls.map(c => c.command)")
+    finally:
+        context.close()
 
     # Invalid and empty verification reports must also block wizard completion.
     for report, expected in (
