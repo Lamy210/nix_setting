@@ -4,6 +4,12 @@
 
 最終更新: 2026-12-06
 
+## 2026-12-06 夜: Ready排他統合・読取応答順序の修正候補
+
+- #356マージ後通常CI/macOS Preview/Windows WSL2 3 workflow成功。#357 HEAD `10efc7fd` 全31/31、既知必須7/7、CodeQL、UI behavior PASS、48画像比較差分0、artifact metadata/upload digest一致、behind0・未解決thread0。通常squash merge `8d4133d0f081bbb066a989f14805dcb098b1db37`。実機・画像ZIP再取得・独立人間レビュー未実施。
+- #328 `c84ee322`、#345 `58fa72bd`、#299 `a17af159` を最新developへ非force同期。各候補の変更blob/modeを保持、変更パス重複なし。新HEAD CIと個別受入は未確認。#347はDesktop lock/STATUSの重複あり、手動再解決が必要。
+- Dashboard/status/profile/updater capability の読取レスポンスに世代番号を導入する修正候補。古い成功/失敗で新表示やcapabilityが戻ることを防ぐ。回帰fixture追加、最新CI未確認。保護設定・Core・実機・公開変更なし。
+
 ## 2026-12-06: source wizard統合・Ready操作排他の修正候補
 
 - #356 HEAD `ae177deb` 全31/31、既知必須7/7、CodeQL 3構成、behind 0・未解決thread 0、[UI実ログ](https://github.com/Lamy210/nix_setting/actions/runs/47253728343/job/144775787451) behavior PASS・画像artifact metadataのSHA256一致を確認。通常squash merge `d0578e65d65eb1ee77c18b89f17549d04d764ea7`。マージ後CIは観測時点で進行中。実機受入はRC.8の独立ゲートとして維持。
