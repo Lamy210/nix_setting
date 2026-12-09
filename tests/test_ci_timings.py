@@ -128,5 +128,74 @@ class TimingReportTests(unittest.TestCase):
             self.assertIn("expected GitHub jobs", result.stderr)
 
 
+
+class RunEvidenceTests(unittest.TestCase):
+    def evidence(self):
+        run = {"id": 41, "attempt": 2, "workflow_revision": "fixture-revision",
+               "created_at": "2026-10-22T15:00:00Z", "status": "completed",
+               "conclusion": "success"}
+        names = ["rust-quality", "rust-build-smoke", "rust-check", "ci-required"]
+        jobs = [job(i + 1, name=name) for i, name in enumerate(names)]
+        for item in jobs:
+            item.update(run_id=41, run_attempt=2, app_id=15368)
+        jobs[-1]["completed_at"] = "2026-10-22T15:05:00Z"
+        return {"run": run, "jobs": jobs, "jobs_complete": True,
+                "expected_job_count": 4,
+                "required_snapshot": {"source": "synthetic fixture", "run_id": 41,
+                                      "run_attempt": 2, "contexts": [
+                                          {"name": "rust-check", "app_id": 15368}]}}
+
+    def call_evidence(self, evidence):
+        script = SCRIPT.with_name("report-run-timing-evidence.py")
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "evidence.json"
+            path.write_text(json.dumps(evidence), encoding="utf-8")
+            return subprocess.run([sys.executable, str(script), str(path)],
+                                  text=True, capture_output=True, check=False)
+
+    def test_gate_candidate_and_runner_time_are_separate(self):
+        result = self.call_evidence(self.evidence())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["server_required_gate_seconds"], 180)
+        self.assertEqual(data["candidate_gate_seconds"], 300)
+        self.assertEqual(data["rust_runner_seconds"], 360)
+        self.assertEqual(data["workflow_runner_seconds"], 600)
+        self.assertEqual(data["adoption_decision"], "not_evaluated")
+
+    def test_unknown_protection_does_not_substitute_candidate(self):
+        evidence = self.evidence()
+        evidence.pop("required_snapshot")
+        data = json.loads(self.call_evidence(evidence).stdout)
+        self.assertIsNone(data["server_required_gate_seconds"])
+        self.assertEqual(data["candidate_gate_seconds"], 300)
+
+    def test_wrong_app_and_incomplete_job_set(self):
+        evidence = self.evidence()
+        evidence["required_snapshot"]["contexts"][0]["app_id"] = 7
+        self.assertIsNone(json.loads(self.call_evidence(evidence).stdout)["server_required_gate_seconds"])
+        evidence["expected_job_count"] = 5
+        data = json.loads(self.call_evidence(evidence).stdout)
+        self.assertIsNone(data["workflow_runner_seconds"])
+        self.assertIsNone(data["candidate_gate_seconds"])
+
+    def test_duplicate_and_mixed_attempt_rejected(self):
+        evidence = self.evidence()
+        evidence["jobs"].append(evidence["jobs"][0])
+        self.assertEqual(self.call_evidence(evidence).returncode, 2)
+        evidence = self.evidence()
+        evidence["jobs"][0]["run_attempt"] = 1
+        self.assertEqual(self.call_evidence(evidence).returncode, 2)
+
+    def test_failed_run_is_not_a_successful_sample(self):
+        evidence = self.evidence()
+        evidence["jobs"][0]["conclusion"] = "failure"
+        evidence["run"]["conclusion"] = "failure"
+        data = json.loads(self.call_evidence(evidence).stdout)
+        self.assertEqual(data["job_conclusions"]["failure"], 1)
+        self.assertIsNone(data["workflow_runner_seconds"])
+        self.assertIsNone(data["server_required_gate_seconds"])
+
+
 if __name__ == "__main__":
     unittest.main()

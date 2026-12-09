@@ -201,6 +201,9 @@ jobs:
       - name: CI timing report unit tests
         run: python3 -m unittest discover -s tests -p 'test_ci_timings.py'
 
+      - name: uv derivation evidence unit tests
+        run: python3 -m unittest discover -s tests -p 'test_uv_derivation_evidence.py'
+
       - name: Enforce Node.js 24 Actions and pinned Ubuntu images
         run: bash scripts/ci/check-actions-runtime-policy.sh
 

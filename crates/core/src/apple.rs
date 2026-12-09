@@ -26,9 +26,7 @@ pub enum AppleSelection {
 }
 
 fn valid_build(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 64
-        && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    !value.is_empty() && value.len() <= 64 && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
 fn valid_path(path: &Path) -> bool {
@@ -84,9 +82,10 @@ pub fn select_apple_candidate(
     {
         return AppleSelection::Mismatch;
     }
-    if candidates.iter().any(|candidate| {
-        !valid_path(&candidate.developer_dir) || !valid_build(&candidate.build)
-    }) {
+    if candidates
+        .iter()
+        .any(|candidate| !valid_path(&candidate.developer_dir) || !valid_build(&candidate.build))
+    {
         return AppleSelection::Unknown;
     }
     let explicit = project.developer_dir.is_some()
