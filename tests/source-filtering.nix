@@ -9,9 +9,7 @@ let
   a = report fixtureA excluded;
   b = report fixtureB excluded;
   c = report fixtureC excluded;
-  rejected =
-    root: paths:
-    !(builtins.tryEval (toString (report root paths).candidate)).success;
+  rejected = root: paths: !(builtins.tryEval (toString (report root paths).candidate)).success;
 in
 # All fixtures are synthetic. Identity is a source-only observation.
 assert toString a.unfiltered != toString b.unfiltered;
@@ -21,6 +19,9 @@ assert toString (report fixtureA [ ]).candidate == toString a.unfiltered;
 assert rejected fixtureA [ "input.rs" ];
 assert rejected fixtureA [ "docs/../input.rs" ];
 assert rejected fixtureA [ "docs/missing.md" ];
-assert rejected fixtureA [ "docs/noise.md" "docs/noise.md" ];
+assert rejected fixtureA [
+  "docs/noise.md"
+  "docs/noise.md"
+];
 assert rejected fixtureA [ "docs//noise.md" ];
 true
