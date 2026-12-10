@@ -39,6 +39,24 @@
   [[ "$output" == *"PASS:"* ]]
 }
 
+@test "release Action v3.0.5 is SHA pinned and old or floating refs are rejected" {
+  audit="$PWD/scripts/ci/check-actions-runtime-policy.sh"
+  fixture="$BATS_TEST_TMPDIR/release-action-policy"
+  mkdir -p "$fixture/.github/workflows"
+  cd "$fixture"
+  for ref in 88b783939ccdbabad21b9a37510aed7fad5f2e60 8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 v3.0.5; do
+    printf 'jobs:\n  release:\n    steps:\n      - uses: softprops/action-gh-release@%s\n' "$ref" > .github/workflows/release.yml
+    run bash "$audit"
+    if [[ "$ref" == "88b783939ccdbabad21b9a37510aed7fad5f2e60" ]]; then
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"PASS:"* ]]
+    else
+      [ "$status" -ne 0 ]
+      [[ "$output" == *"unapproved action version"* ]]
+    fi
+  done
+}
+
 @test "Linux release and E2E use identical flake-locked musl toolchain" {
   grep -Fq 'nix shell --inputs-from . nixpkgs#musl.dev --command ./scripts/ci/build-release-linux-cli.sh' .github/workflows/check.yml
   grep -Fq 'nix shell --inputs-from . nixpkgs#musl.dev --command ./scripts/ci/build-release-linux-cli.sh' .github/workflows/release.yml
