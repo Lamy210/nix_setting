@@ -1,4 +1,5 @@
 pub(crate) mod actions;
+pub mod apple;
 pub mod bootstrap;
 pub mod dashboard;
 pub mod diagnostics;
