@@ -197,5 +197,75 @@ class RunEvidenceTests(unittest.TestCase):
         self.assertIsNone(data["server_required_gate_seconds"])
 
 
+    def with_dag(self):
+        evidence = self.evidence()
+        evidence["jobs"][2].update(started_at="2026-10-22T15:03:00Z",
+                                   completed_at="2026-10-22T15:04:00Z")
+        evidence["jobs"][3].update(started_at="2026-10-22T15:04:00Z")
+        evidence["dag_snapshot"] = {"run_id": 41, "run_attempt": 2,
+                                    "workflow_revision": "fixture-revision",
+                                    "complete": True, "jobs": [
+                                        {"id": 1, "needs": []},
+                                        {"id": 2, "needs": []},
+                                        {"id": 3, "needs": [1, 2]},
+                                        {"id": 4, "needs": [3]}]}
+        return evidence
+
+    def test_execution_path_excludes_parallel_sum_and_wait(self):
+        result = self.call_evidence(self.with_dag())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["execution_only_dag_seconds"], 240)
+        self.assertEqual(report["workflow_runner_seconds"], 360)
+        self.assertEqual(report["candidate_gate_seconds"], 300)
+
+    def test_incomplete_graph_is_unknown(self):
+        evidence = self.with_dag()
+        evidence["dag_snapshot"]["complete"] = False
+        self.assertIsNone(json.loads(self.call_evidence(evidence).stdout)["execution_only_dag_seconds"])
+
+    def test_graph_coverage_and_identity_rejected(self):
+        evidence = self.with_dag()
+        evidence["dag_snapshot"]["jobs"].pop()
+        self.assertEqual(self.call_evidence(evidence).returncode, 2)
+        evidence = self.with_dag()
+        evidence["dag_snapshot"]["run_attempt"] = 1
+        self.assertEqual(self.call_evidence(evidence).returncode, 2)
+
+    def test_graph_invalid_dependencies_rejected(self):
+        for needs in ([99], [1, 1], [3], [True], [4]):
+            with self.subTest(needs=needs):
+                evidence = self.with_dag()
+                evidence["dag_snapshot"]["jobs"][2]["needs"] = needs
+                self.assertEqual(self.call_evidence(evidence).returncode, 2)
+
+    def test_zero_duration_cycle_rejected(self):
+        evidence = self.with_dag()
+        for item in evidence["jobs"]:
+            item.update(started_at="2026-10-22T15:01:00Z",
+                        completed_at="2026-10-22T15:01:00Z")
+        evidence["dag_snapshot"]["jobs"][0]["needs"] = [4]
+        self.assertEqual(self.call_evidence(evidence).returncode, 2)
+
+    def test_invalid_status_and_boolean_attempt_rejected(self):
+        evidence = self.evidence()
+        evidence["jobs"][0]["status"] = "typo"
+        self.assertEqual(self.call_evidence(evidence).returncode, 2)
+        evidence = self.evidence()
+        evidence["run"]["attempt"] = 1
+        for item in evidence["jobs"]:
+            item["run_attempt"] = True
+        self.assertEqual(self.call_evidence(evidence).returncode, 2)
+
+    def test_required_candidate_not_reported_as_nonrequired(self):
+        evidence = self.evidence()
+        evidence["required_snapshot"]["contexts"].append(
+            {"name": "ci-required", "app_id": 15368})
+        report = json.loads(self.call_evidence(evidence).stdout)
+        self.assertEqual(report["server_required_gate_seconds"], 300)
+        self.assertEqual(report["candidate_gate_required_status"], "required")
+        self.assertIsNone(report["candidate_gate_seconds"])
+
+
 if __name__ == "__main__":
     unittest.main()
