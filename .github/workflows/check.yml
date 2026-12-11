@@ -469,6 +469,9 @@ jobs:
   managed-nix-e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
@@ -497,10 +500,17 @@ jobs:
           mkdir -p target/release
           cp target/x86_64-unknown-linux-musl/release/schneeforge target/release/schneeforge
 
+      # Keep privileged lifecycle operations entirely inside a disposable
+      # GitHub-hosted runner and its verified Ubuntu 24.04 Docker container.
+      - name: prepare verified Ubuntu systemd image (APT-free)
+        env:
+          SCHNEEFORGE_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          SCHNEEFORGE_E2E_SYSTEMD_IMAGE: ${{ vars.SCHNEEFORGE_E2E_SYSTEMD_IMAGE }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/prepare-managed-nix-e2e-image.sh
+
       - name: bats test (managed-nix E2E, Docker)
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq bats
-          bats tests/managed-nix-e2e.bats
+        run: nix shell --inputs-from . nixpkgs#bats --command bats tests/managed-nix-e2e.bats
 
   secret-scan:
     runs-on: ubuntu-24.04
