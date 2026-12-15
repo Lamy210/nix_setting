@@ -204,6 +204,14 @@ jobs:
       - name: uv derivation evidence unit tests
         run: python3 -m unittest discover -s tests -p 'test_uv_derivation_evidence.py'
 
+      - name: Source filtering synthetic identity probe
+        run: |
+          result="$(nix eval --impure --json --expr '
+            let f = builtins.getFlake (toString ./.);
+            in import ./tests/source-filtering.nix { inherit (f.inputs.nixpkgs) lib; }
+          ')" || exit 1
+          test "$result" = true
+
       - name: Enforce Node.js 24 Actions and pinned Ubuntu images
         run: bash scripts/ci/check-actions-runtime-policy.sh
 
