@@ -2,7 +2,16 @@
 
 現在の開発状態・既知のデグレ・機能漏れ・次の作業をまとめる。セッションを切り替えても、ここを読めば再開できる。
 
-最終更新: 2026-12-07
+最終更新: 2026-12-14
+
+## 2026-12-14: PR棚卸し・最新CIとマージ条件の再確認
+
+- develop `08dfe06bbd3c209d1a33d8bd35fe617972330701`、main `f6a1f338`、最新公開 v0.2.0-rc.7。developの通常CI [48534332720](https://github.com/Lamy210/nix_setting/actions/runs/48534332720)、Windows WSL2/macOS Preview canary、定期CI成功。Open PR 18（通常7/Draft11）、Issue 19、active OpenSpec change 10（archive除外）。
+- 最新HEADチェック: #370 30/30（clean）、#363 30/30、#358 30/30、#347 31/31（競合）、#345 33/33、#329 29/29（競合）、#328 31/31、#324 30/30、#299 31/31、#278 32/32、#257 4/4（通常CI未確認）。Draftの独立受入条件を維持。#370は合成source identityのみ、symlink leaf/ancestor・.git root等の負例、全参照棚卸し、候補drvPath/sidecar、提案承認・計測は未完。
+- 通常PR: #362/#339 はSHA許可リスト不一致でlint/bootstrap-test/ci-required failure、#361 は8 failure、#315 は3 failure、#353 はdevshell-smoke failure。#360 は26 success/CodeQL neutral、developより7 commits behind。Desktop lockの変更は最新developの変更パスと非重複、minisign-verify等の推移依存・署名拒否・vendor/sidecar検証が必要。PRへDependabot rebase依頼を記録。#290 は22 success/CodeQL neutralだが両lock未整合の既存指摘が残る。通常PR全件behind。
+- [#240](https://github.com/Lamy210/nix_setting/issues/240) の最新失敗 [49160937628](https://github.com/Lamy210/nix_setting/actions/runs/49160937628/job/151229421702) は既存更新branchを `79226f5` に更新後、Actions PR作成禁止。既存Draft #257が同じbranchを参照（ahead1/behind0、flake.lockのみ）。重複PR作成なし。#257/#240へ最新証跡を記録済み。
+- 次: #360再同期後の全CI/CodeQL/署名検証、#370合成負例と提案承認、#363/#345非配布受入、#324→#328→#329の順序でvendor/両lockを検証。#299/#275 Node security、#347/#256 Managed Nix、#271 RC.8 の硬いゲートは維持。#278実Mac A–J、#257三shell比較も残存。
+- 保護詳細API HTTP403、専用memory MCP・ローカルRust/Nix/Xcode/OpenSpec実行なし。今回はPRレビュー/コメントと状態更新のみ。製品コード・release・権限・保護・runner/課金設定の変更なし。既存Draft解除・マージなし。
 
 ## 2026-12-07: Apple設計の責務分割・CI受入再確認
 
