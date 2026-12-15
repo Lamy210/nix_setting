@@ -4,6 +4,8 @@ let
   fixtureA = ./fixtures/source-filtering/a;
   fixtureB = ./fixtures/source-filtering/b;
   fixtureC = ./fixtures/source-filtering/c;
+  fixtureD = ./fixtures/source-filtering/d;
+  d = report fixtureD [ "docs/noise.md" ];
   report = root: reviewedExclusions: candidate { inherit lib root reviewedExclusions; };
   excluded = [ "docs/noise.md" ];
   a = report fixtureA excluded;
@@ -24,4 +26,13 @@ assert rejected fixtureA [
   "docs/noise.md"
 ];
 assert rejected fixtureA [ "docs//noise.md" ];
+assert rejected fixtureA [ 42 ];
+assert rejected fixtureD [ "docs/leaf.md" ];
+assert rejected fixtureD [ "docs/alias/keep.md" ];
+assert (builtins.readDir (d.candidate + "/docs"))."leaf.md" == "symlink";
+assert (builtins.readDir (d.candidate + "/docs")).alias == "symlink";
+assert builtins.pathExists (d.candidate + "/docs/nested/keep.md");
+# The probe is run in a Git checkout, not a source tarball.
+assert builtins.pathExists (../. + "/.git");
+assert rejected ../. [ ];
 true

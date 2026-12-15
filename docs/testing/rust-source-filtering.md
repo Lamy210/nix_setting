@@ -24,6 +24,9 @@ Expected: true. Existing lint job runs this small fixture probe without
 installing an additional tool or adding a runner. Three synthetic source trees
 distinguish unrelated document edits from required input edits. No package
 build is triggered. All other existing lint steps are retained.
+A fourth fixture checks symlink leaf/ancestor rejection and retention of
+unexcluded symlinks and their target. The probe also rejects a non-string
+exclusion and the actual Git checkout root. It must run from a Git checkout.
 
 The source-only fileset baseline is not the production package source identity.
 Empty directories are not represented by filesets. The helper does not prove
