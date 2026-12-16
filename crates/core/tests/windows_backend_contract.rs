@@ -135,3 +135,111 @@ fn tool_resolver_uses_windows_path_separator() {
 
     assert_eq!(resolved.map(|tool| tool.source), Some(ToolSource::Path));
 }
+
+// The same contract suite is executed on the Windows native runner and the
+// Unix workspace test lanes. Never mutate the parent test process environment
+// or create real user state directories just to validate a dirs upgrade.
+#[cfg(target_os = "linux")]
+#[test]
+fn dirs_linux_state_and_data_contract() {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    const CASE: &str = "SCHNEEFORGE_TEST_DIRS_PATH_CASE";
+    let home = PathBuf::from("/schneeforge-dirs-fixture/home");
+    let state = PathBuf::from("/schneeforge-dirs-fixture/state");
+    let data = PathBuf::from("/schneeforge-dirs-fixture/data");
+
+    if let Some(case) = std::env::var_os(CASE) {
+        let (expected_state, expected_data) = match case.to_str() {
+            Some("absolute") => (state, data),
+            Some("unset" | "empty" | "relative") => {
+                (home.join(".local/state"), home.join(".local/share"))
+            }
+            _ => panic!("unexpected dirs contract case"),
+        };
+        assert_eq!(dirs::state_dir(), Some(expected_state));
+        assert_eq!(dirs::data_dir(), Some(expected_data.clone()));
+        let expected_cache = if schneeforge_core::managed_nix::is_root() {
+            schneeforge_core::managed_nix::privileged_state_dir().join("managed-nix/cache")
+        } else {
+            expected_data.join("schneeforge/managed-nix")
+        };
+        assert_eq!(
+            schneeforge_core::managed_nix::cache_path("2.35.1").unwrap(),
+            expected_cache.join("2.35.1/nix-installer")
+        );
+        return;
+    }
+
+    for case in ["absolute", "unset", "empty", "relative"] {
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", "dirs_linux_state_and_data_contract"])
+            .env(CASE, case)
+            .env("HOME", &home)
+            .env_remove("XDG_STATE_HOME")
+            .env_remove("XDG_DATA_HOME");
+        match case {
+            "absolute" => {
+                child
+                    .env("XDG_STATE_HOME", &state)
+                    .env("XDG_DATA_HOME", &data);
+            }
+            "empty" => {
+                child.env("XDG_STATE_HOME", "").env("XDG_DATA_HOME", "");
+            }
+            "relative" => {
+                child
+                    .env("XDG_STATE_HOME", "relative-state")
+                    .env("XDG_DATA_HOME", "relative-data");
+            }
+            _ => {}
+        }
+        let output = child.output().unwrap();
+        assert!(
+            output.status.success(),
+            "dirs case {case}: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "child must execute the selected contract"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn dirs_macos_data_fallback_contract() {
+    let home = dirs::home_dir().expect("runner home directory");
+    let data = home.join("Library/Application Support");
+    assert_eq!(dirs::state_dir(), None);
+    assert_eq!(dirs::data_dir(), Some(data.clone()));
+    let expected_cache = if schneeforge_core::managed_nix::is_root() {
+        schneeforge_core::managed_nix::privileged_state_dir().join("managed-nix/cache")
+    } else {
+        data.join("schneeforge/managed-nix")
+    };
+    assert_eq!(
+        schneeforge_core::managed_nix::cache_path("2.35.1").unwrap(),
+        expected_cache.join("2.35.1/nix-installer")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn dirs_windows_data_fallback_contract() {
+    assert_eq!(dirs::state_dir(), None);
+    let data = dirs::data_dir().expect("Windows roaming application data");
+    assert!(data.is_absolute());
+    assert_eq!(dirs::config_dir(), Some(data.clone()));
+    assert_eq!(
+        schneeforge_core::managed_nix::cache_path("2.35.1").unwrap(),
+        data.join("schneeforge")
+            .join("managed-nix")
+            .join("2.35.1")
+            .join("nix-installer")
+    );
+}
