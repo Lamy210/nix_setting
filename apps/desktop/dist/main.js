@@ -8,6 +8,10 @@ let appUpdaterEnabled = false;
 let readyOperation = null;
 let profileSetAllowed = false;
 let profileClearAllowed = false;
+let statusRequest = 0;
+let dashboardRequest = 0;
+let capabilityRequest = 0;
+let profileRequest = 0;
 
 function row(key, val) {
   return `<div class="row"><span class="key">${escapeHtml(key)}</span><span class="val">${escapeHtml(val)}</span></div>`;
@@ -26,8 +30,10 @@ function errorBlock(msg) {
 
 // ---------- ready view ----------
 async function refresh() {
+  const request = ++statusRequest;
   try {
     const s = await invoke("get_status");
+    if (request !== statusRequest) return null;
     $("host").textContent = s.host;
     $("profile").textContent = s.profile ?? "-";
     $("nix").textContent = s.tools.nix.available ? "yes" : "no";
@@ -42,6 +48,7 @@ async function refresh() {
     if (upgradeBtn) upgradeBtn.hidden = Boolean(s.managed_source);
     return s;
   } catch (e) {
+    if (request !== statusRequest) return null;
     $("output").textContent = `get_status エラー: ${e}`;
     return null;
   }
@@ -49,8 +56,14 @@ async function refresh() {
 
 // ---------- dashboard (v2 §28: Installed / Available) ----------
 async function refreshDashboard() {
+  const request = ++dashboardRequest;
+  // An older dashboard may already be waiting on a child IPC call.
+  // Invalidate those responses when a newer dashboard refresh starts.
+  ++capabilityRequest;
+  ++profileRequest;
   try {
     const d = await invoke("get_dashboard");
+    if (request !== dashboardRequest) return;
     $("dash-installed").textContent = `v${d.installed.version}`;
     $("dash-profile").textContent = d.installed.profile ?? "-";
     $("dash-channel").textContent = d.installed.channel;
@@ -79,6 +92,7 @@ async function refreshDashboard() {
       else delete linkBtn.dataset.version;
     }
   } catch (e) {
+    if (request !== dashboardRequest) return;
     $("dash-installed").textContent = "-";
     $("dash-profile").textContent = "-";
     $("dash-channel").textContent = "-";
@@ -93,6 +107,7 @@ async function refreshDashboard() {
     }
   }
   await refreshAppUpdaterCapability();
+  if (request !== dashboardRequest) return;
   await refreshProfileSelect();
 }
 
@@ -101,16 +116,19 @@ async function refreshAppUpdaterCapability() {
   const status = $("app-update-status");
   if (!btn || !status) return;
 
+  const request = ++capabilityRequest;
   try {
     const capability = await invoke("get_app_updater_capability");
+    if (request !== capabilityRequest) return;
     appUpdaterEnabled = Boolean(capability.enabled);
     btn.hidden = !appUpdaterEnabled;
-    status.textContent = appUpdaterEnabled ? "" : "";
+    if (readyOperation !== "アプリ更新") status.textContent = "";
     btn.title = appUpdaterEnabled ? "署名済みアプリ更新を確認" : capability.reason ?? "";
   } catch (e) {
+    if (request !== capabilityRequest) return;
     appUpdaterEnabled = false;
     btn.hidden = true;
-    status.textContent = "";
+    if (readyOperation !== "アプリ更新") status.textContent = "";
   }
 }
 
@@ -206,8 +224,10 @@ function setProfileNote(msg) {
 
 async function refreshProfileSelect() {
   const sel = $("dash-profile-select");
+  const request = ++profileRequest;
   try {
     const p = await invoke("get_profiles");
+    if (request !== profileRequest) return;
     sel.innerHTML = "";
     for (const name of p.available) {
       const opt = document.createElement("option");
@@ -221,6 +241,7 @@ async function refreshProfileSelect() {
     updateReadyControls();
     setProfileNote(p.selected ? "選択は次回の「適用」から反映されます" : "");
   } catch (e) {
+    if (request !== profileRequest) return;
     sel.innerHTML = "";
     profileSetAllowed = false;
     profileClearAllowed = false;

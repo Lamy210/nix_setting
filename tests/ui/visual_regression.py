@@ -34,6 +34,8 @@ MOCK = """
   window.__TAURI__ = {
     core: { invoke: async (command, args) => {
       window.__calls.push({ command, args: args || null });
+      const response = window.__readResponses?.[command]?.shift();
+      if (response) return await response;
       if (window.__readyGates?.[command]) await window.__readyGates[command];
       if (window.__rejections[command]) throw new Error(window.__rejections[command]);
       if (window.__failures[command]) {
@@ -517,6 +519,88 @@ def check_failure_scenarios(browser, url: str) -> None:
             assert not errors
         finally:
             context.close()
+
+    # Read-only responses must not regress a more recent dashboard or capability.
+    context, page = scene(browser, url, "dashboard")
+    try:
+        page.evaluate("""async () => {
+            await refreshDashboard();
+            const latest = {
+                installed: { version: '0.2.0-rc.7', profile: 'developer', channel: 'preview' },
+                available: { version: '0.2.0-rc.8', channel: 'preview', systems: ['aarch64-darwin'] },
+                update_available: true
+            };
+            let resolveOld;
+            window.__readResponses = { get_dashboard: [
+                new Promise(resolve => { resolveOld = resolve; }),
+                Promise.resolve(latest)
+            ] };
+            const old = refreshDashboard();
+            await refreshDashboard();
+            resolveOld({ ...latest, available: null, update_available: false });
+            await old;
+        }""")
+        assert page.locator('#dash-profile').inner_text() == 'developer'
+        assert page.locator('#dash-release-link').get_attribute('data-version') == '0.2.0-rc.8'
+        page.evaluate("""async () => {
+            let rejectOld;
+            window.__readResponses = { get_dashboard: [
+                new Promise((_, reject) => { rejectOld = reject; }),
+                Promise.resolve(window.__dashboardOverride || {
+                    installed: { version: '0.2.0-rc.7', profile: 'minimal', channel: 'preview' },
+                    available: null, available_error: 'latest offline', update_available: false
+                })
+            ] };
+            const old = refreshDashboard();
+            await refreshDashboard();
+            rejectOld(new Error('stale dashboard failure'));
+            await old;
+        }""")
+        assert 'latest offline' in page.locator('#dash-available').inner_text()
+        assert page.locator('#dash-release-link').is_hidden()
+        page.evaluate("""async () => {
+            let resolveOld;
+            window.__readResponses = { get_profiles: [
+                new Promise(resolve => { resolveOld = resolve; }),
+                Promise.resolve({ available: ['minimal', 'developer'], default: 'minimal', selected: 'developer' })
+            ] };
+            const old = refreshProfileSelect();
+            await refreshProfileSelect();
+            resolveOld({ available: ['minimal'], default: 'minimal', selected: null });
+            await old;
+        }""")
+        assert page.locator('#dash-profile-select').input_value() == 'developer'
+        assert page.locator('#profile-clear').is_enabled()
+        page.evaluate("""async () => {
+            let resolveOld;
+            window.__readResponses = { get_app_updater_capability: [
+                new Promise(resolve => { resolveOld = resolve; }),
+                Promise.resolve({ enabled: false, reason: 'latest disabled' })
+            ] };
+            const old = refreshAppUpdaterCapability();
+            await refreshAppUpdaterCapability();
+            resolveOld({ enabled: true });
+            await old;
+        }""")
+        assert page.locator('#app-update-check').is_hidden()
+        page.evaluate("""async () => {
+            let resolveOld;
+            const status = {
+                host: 'new host', profile: 'developer', managed_source: true,
+                tools: { nix: { available: true }, homebrew: { available: false } }
+            };
+            window.__readResponses = { get_status: [
+                new Promise(resolve => { resolveOld = resolve; }), Promise.resolve(status)
+            ] };
+            const old = refresh();
+            await refresh();
+            resolveOld({ ...status, host: 'old host', managed_source: false });
+            await old;
+        }""")
+        assert page.locator('#host').inner_text() == 'new host'
+        assert page.locator('#upgrade').is_hidden()
+    finally:
+        context.close()
 
     # Ready operations share one lock, including profile refresh and direct event dispatch.
     context, page = scene(browser, url, "dashboard")
